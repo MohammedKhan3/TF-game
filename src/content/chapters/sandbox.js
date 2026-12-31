@@ -13,7 +13,7 @@ const nib = (text, mood) => ({ who: 'nib', text, mood })
 const sorrel = (text, mood) => ({ who: 'sorrel', text, mood })
 
 export default {
-  id: 'sandbox', kicker: 'Test ground', title: 'The Proving Terrace', subtitle: 'Everything here is safe to break.', open: true, palette: ['#1b2433', '#3d4f66', '#e8a23d'],
+  id: 'sandbox', kicker: 'Test ground', title: 'The Proving Terrace', subtitle: 'Everything here is safe to break.', open: true, hidden: true, practice: true, palette: ['#1b2433', '#3d4f66', '#e8a23d'],
   theme: 'outpost', size: { w: 126, h: 30 }, spawn: { x: 6, y: 20 },
   config: {
     sites: [{ name: 'gorge', kind: 'gorge', span: 12 }, { name: 'way-lamp', kind: 'hook', span: 6 }],
@@ -87,7 +87,7 @@ export default {
     { on: 'create:reach_bridge@gorge', if: ({ cloud }) => cloud.find('reach_bridge')?.attrs.length < 12, do: [{ bark: 'sb.short' }] },
   ],
   puzzles: [
-    { id: 'gorge', do: [{ achievement: 'first-light' }, { journal: ['apply', 'resources'] }, { bark: 'sb.bridge' }, { quest: 'lamp' }] },
+    { id: 'gorge', do: [{ achievement: 'first_light' }, { journal: ['apply', 'resources'] }, { bark: 'sb.bridge' }, { quest: 'lamp' }] },
     { id: 'lamp', do: [{ quest: 'on' }] },
   ],
   hints: [

@@ -79,5 +79,7 @@ export const CINEMATICS = {
       g.restore()
     } },
   ] },
+  // After chapter 1: the same ridge as in the opening. One lamp burns, the nearest; the others stay dark.
+  'lone-lamp': { id: 'lone-lamp', mood: { density: 0.08, bright: 0.15 }, shots: [{ dur: 7, draw(g, w, h, t, k) { g.save(); const z = 1.5 - 0.5 * smooth(k * 1.15); const P = lampPoints(w, h).at(-1); g.translate(P.x * (1 - z), P.y * (1 - z)); g.scale(z, z); terraces(g, w, h, t, i => (i === 12 ? 1 : 0)); g.restore() } }] },
 }
 export { INK }

@@ -1,5 +1,6 @@
 // Decor registry. A prop is {type, x, y, ...options}; (x, y) is the middle of its foot in world pixels.
-// draw(g, prop, theme, t, rng). Props with `live: true` are redrawn every frame, the others are baked into cached chunks.
+// draw(g, prop, theme, t, rng, world). Props with `live: true` are redrawn every frame, the others are baked into cached chunks
+// (and get no world). Any prop may carry `when`, `until` or `lit` conditions (flag, '!flag', function of ctx): it is then live too.
 import { TAU, alpha, curve, dot, glow, line, linear, mix, poly, radial, rng, rr, shade } from '../../engine/util.js'
 
 export const PROPS = {}
@@ -129,7 +130,7 @@ defineProp('mast', (g, p, th, t, r) => { // living signal mast
   g.fillStyle = th.light; dot(g, p.x, p.y - h - 4, 3)
 }, { h: 260, w: 120, light: (p, th) => (p.lit ? { x: p.x, y: p.y - (p.h ?? 210) - 4, r: 110, color: th.light, power: 0.7 } : null) })
 defineProp('mushrooms', (g, p, th, t) => { for (const [d, h, s] of [[-9, 10, 6], [0, 17, 9], [10, 8, 5]]) { g.strokeStyle = mix(th.pale, th.fog, 0.3); g.lineWidth = 2; line(g, p.x + d, p.y, p.x + d, p.y - h); g.fillStyle = mix(th.ground.top, th.pale, 0.4 + 0.15 * Math.sin(t * 1.3 + d)); g.beginPath(); g.ellipse(p.x + d, p.y - h, s, s * 0.7, 0, Math.PI, TAU); g.fill() } }, { live: true, light: (p, th) => ({ x: p.x, y: p.y - 14, r: 62, color: th.ground.top, power: 0.5 }) })
-defineProp('footprints', (g, p, th) => { const n = p.n ?? 8; g.fillStyle = alpha(th.ground.deep, 0.65); for (let i = 0; i < n; i++) { g.beginPath(); g.ellipse(p.x + i * 17, p.y + 2.4, 4.4, 1.3, 0, 0, TAU); g.fill() } }, { w: 300 })
+defineProp('footprints', (g, p, th) => { const n = p.x2 ? Math.round((p.x2 - p.x) / 17) : p.n ?? 8; g.fillStyle = alpha(th.ground.deep, 0.65); for (let i = 0; i < n; i++) { g.beginPath(); g.ellipse(p.x + i * 17, p.y + (i % 2 ? 3.4 : 1.8), 4.4, 1.3, 0, 0, TAU); g.fill() } }, { w: 300 })
 defineProp('chain', (g, p, th, t) => { const n = Math.round((p.len ?? 70) / 7); g.save(); g.translate(p.x, p.y); g.rotate(Math.sin(t * 0.9 + p.x) * 0.03); g.strokeStyle = shade(th.metal, -0.2); g.lineWidth = 1.7; for (let i = 0; i < n; i++) { g.beginPath(); g.ellipse(0, i * 7, i % 2 ? 1 : 2.8, 4.4, 0, 0, TAU); g.stroke() } if (p.hook !== false) { g.lineWidth = 2.6; g.beginPath(); g.arc(0, n * 7 + 4, 5, -1.5, 2.6); g.stroke() } g.restore() }, { live: true, h: 10, below: 200 })
 
 // --- infrastructure
@@ -167,4 +168,86 @@ defineProp('cable', (g, p, th) => { g.strokeStyle = p.color ?? alpha(th.ink, 0.9
 defineProp('fence', (g, p, th, t, r) => { const w = p.w ?? 90; g.strokeStyle = shade(th.wood, -0.25); g.lineCap = 'round'; g.lineWidth = 3; for (let i = 0; i <= w; i += 18) line(g, p.x + i, p.y + 1, p.x + i + r.range(-2, 2), p.y - r.range(17, 23)); g.lineWidth = 2; line(g, p.x, p.y - 15, p.x + w, p.y - 13); line(g, p.x, p.y - 8, p.x + w, p.y - 9) }, { w: 260 })
 defineProp('machine', (g, p, th, t) => { const w = p.w ?? 90; const h = p.h ?? 74; box(g, p.x - w / 2, p.y - h, w, h, th.metal, 4); g.fillStyle = 'rgba(0,0,0,.3)'; rr(g, p.x - w / 2 + 8, p.y - h + 8, w * 0.42, h * 0.4, 3); g.fill(); gear(g, p.x + w * 0.22, p.y - h * 0.62, h * 0.21, 10, t * 0.8, shade(th.light, -0.25)); g.fillStyle = alpha(th.light, 0.5 + 0.4 * Math.sin(t * 3 + p.x)); dot(g, p.x - w / 2 + 16, p.y - h * 0.32, 3); g.fillStyle = shade(th.metal, 0.3); for (let i = 8; i < w; i += 14) dot(g, p.x - w / 2 + i, p.y - 6, 1.4) }, { live: true })
 defineProp('text', (g, p, th) => { g.fillStyle = p.color ?? alpha(th.pale, 0.55); g.font = p.font ?? `${p.size ?? 14}px "Segoe Print", "Bradley Hand", cursive`; g.textAlign = 'center'; g.save(); g.translate(p.x, p.y); g.rotate(p.tilt ?? 0); g.fillText(p.text, 0, 0); g.restore() })
+
+// --- the outpost and the ridge (chapter 1)
+defineProp('table', (g, p, th) => { const w = p.w ?? 62; box(g, p.x - w / 2, p.y - 24, w, 4, th.wood); rim(g, p.x - w / 2, p.y - 24, w, th.ground.rim, 0.5); g.strokeStyle = shade(th.wood, -0.4); g.lineWidth = 3; line(g, p.x - w / 2 + 7, p.y - 20, p.x - w / 2 + 3, p.y); line(g, p.x + w / 2 - 7, p.y - 20, p.x + w / 2 - 3, p.y); g.lineWidth = 2; line(g, p.x - w / 2 + 6, p.y - 8, p.x + w / 2 - 6, p.y - 8) })
+defineProp('coat', (g, p, th, t) => { // on its hook, until somebody needs it; (x, y) is the hook
+  const { x, y } = p
+  g.fillStyle = shade(th.metal, -0.2); g.fillRect(x - 9, y - 3, 18, 3); g.strokeStyle = th.metal; g.lineWidth = 2; g.beginPath(); g.arc(x, y + 2, 3, 0, Math.PI); g.stroke()
+  g.save(); g.translate(x, y + 3); g.rotate(Math.sin(t * 0.8) * 0.025)
+  const fold = () => { g.beginPath(); g.moveTo(-3, 0); g.bezierCurveTo(-15, 5, -11, 22, -15, 40); g.quadraticCurveTo(-6, 45, 0, 42); g.quadraticCurveTo(8, 46, 14, 40); g.bezierCurveTo(10, 24, 14, 6, 3, 0); g.closePath() }
+  fold(); g.fillStyle = linear(g, -14, 0, 14, 0, ['#7d4a1b', '#c8862f', '#efb75a']); g.fill(); g.strokeStyle = '#2a1408'; g.lineWidth = 1; g.stroke()
+  g.strokeStyle = 'rgba(74,39,15,.7)'; for (const k of [-6, 0, 6]) { g.beginPath(); g.moveTo(k * 0.4, 6); g.quadraticCurveTo(k * 1.2, 24, k * 1.3, 40); g.stroke() }
+  g.fillStyle = '#7d4a1b'; g.beginPath(); g.ellipse(0, 3, 6, 4.4, 0, 0, TAU); g.fill()
+  g.strokeStyle = '#a8372a'; g.lineWidth = 3.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(-5, 3); g.quadraticCurveTo(-9, 18, -6 + Math.sin(t * 1.3) * 1.2, 31); g.stroke(); g.restore()
+}, { live: true, below: 60, light: p => ({ x: p.x, y: p.y + 24, r: 74, color: '#e8a23d', power: 0.55, glow: 0.35 }) })
+defineProp('vent', (g, p, th, t, r) => { // cracked floor vent that breathes warm air
+  const { x, y } = p
+  g.fillStyle = '#05070b'; poly(g, [[x - 40, y], [x - 27, y + 6], [x - 8, y + 3], [x + 6, y + 8], [x + 24, y + 4], [x + 40, y]]); g.fill()
+  box(g, x - 46, y - 5, 92, 5, th.metal, 1); g.fillStyle = '#0a0d13'; for (let i = -38; i < 38; i += 9) g.fillRect(x + i, y - 4, 5, 3)
+  g.save(); g.globalCompositeOperation = 'lighter'; glow(g, x, y - 2, 46, '#d9773a', 0.3 + 0.1 * Math.sin(t * 1.8)); g.restore()
+  g.strokeStyle = alpha(th.ground.line, 0.9); g.lineWidth = 1.3; for (const d of [-1, 1]) { g.beginPath(); g.moveTo(x + d * 44, y); g.lineTo(x + d * r.range(52, 60), y + 5); g.lineTo(x + d * r.range(58, 74), y + 14); g.stroke() }
+}, { live: true, w: 140, light: p => ({ x: p.x, y: p.y - 12, r: 100, color: '#d9773a', power: 0.45 }) })
+defineProp('cloth', (g, p, th, t) => { // a scrap that rides the rising air: rests at the top while it blows, sinks when it stops
+  const k = (t * 0.16) % 1
+  const up = k < 0.3 ? 1 - (1 - k / 0.3) ** 2 : k < 0.72 ? 1 : 1 - ((k - 0.72) / 0.28) ** 2
+  const y = p.y - up * (p.rise ?? 260) + Math.sin(t * 3) * 7
+  const x = p.x + Math.sin(t * 1.1) * 17
+  g.save(); g.translate(x, y); g.rotate(Math.sin(t * 2.2) * 0.5); g.fillStyle = '#b7603f'; g.beginPath(); g.moveTo(-11, -5); g.quadraticCurveTo(-3, -11 + Math.sin(t * 7) * 3, 10, -6); g.quadraticCurveTo(13, 2, 9, 7 + Math.sin(t * 6) * 2); g.quadraticCurveTo(0, 2, -10, 7); g.closePath(); g.fill(); g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 1; g.stroke(); g.restore()
+}, { live: true, w: 80, h: 420 })
+defineProp('timber-rack', (g, p, th, t, r, w) => { // twenty lengths; those in use are missing from the rack
+  const store = w?.session.cloud.find('reach_store')?.attrs.timber ?? 20
+  const used = w ? w.session.cloud.list('reach_bridge').reduce((n, b) => n + b.attrs.length, 0) : 0
+  const { x, y } = p
+  g.fillStyle = shade(th.metal, -0.3); for (const d of [-39, 35]) g.fillRect(x + d, y - 52, 4, 52)
+  for (const h of [2, 27]) g.fillRect(x - 39, y - h - 2, 78, 3)
+  for (let i = 0; i < store; i++) { const row = Math.floor(i / 10); const cx = x - 32 + (i % 5) * 16; const cy = y - 8 - row * 25 - Math.floor((i % 10) / 5) * 8; if (i < store - used) { g.fillStyle = mix(th.wood, th.pale, 0.2 + (i * 7 % 5) * 0.03); g.beginPath(); g.roundRect(cx - 7, cy - 3.6, 14, 7.2, 1.5); g.fill(); g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 0.8; g.stroke(); g.beginPath(); g.ellipse(cx, cy, 3, 1.7, 0, 0, TAU); g.stroke() } else { g.strokeStyle = alpha(th.pale, 0.2); g.lineWidth = 0.8; g.strokeRect(cx - 7, cy - 3.6, 14, 7.2) } }
+}, { live: true })
+defineProp('survey-posts', (g, p, th) => { // numbered markers hung on a line across a gap: x is the first ledge, one tile per number
+  const n = p.count ?? 12
+  g.strokeStyle = alpha(th.pale, 0.34); g.lineWidth = 1; g.beginPath(); for (let i = 0; i <= n; i++) g[i ? 'lineTo' : 'moveTo'](p.x + i * 32, p.y + Math.sin(i / n * Math.PI) * 10); g.stroke()
+  g.textAlign = 'center'
+  for (let i = 1; i <= n; i++) {
+    const x = p.x + i * 32 - 16
+    const y = p.y + Math.sin((i - 0.5) / n * Math.PI) * 10
+    const big = i % 5 === 0 || i === n
+    g.strokeStyle = alpha(th.pale, 0.5); line(g, x, y, x, y + (big ? 13 : 10))
+    g.save(); g.translate(x, y + (big ? 21 : 17)); g.fillStyle = big ? mix(th.light, th.pale, 0.25) : mix(th.metal, th.pale, 0.45); g.beginPath(); g.roundRect(big ? -10 : -8, -8, big ? 20 : 16, 15, 2); g.fill(); g.fillStyle = '#10151f'; g.font = `700 ${big ? 12 : 10}px Georgia, serif`; g.fillText(i, 0, 3.6); g.restore()
+  }
+}, { w: 1000, h: 60, below: 60 })
+defineProp('telegraph', (g, p, th, t, r) => { // poles and a wire that no longer reaches the other side
+  const step = 32 * 7
+  const tops = []
+  for (let x = p.x; x <= p.x2; x += step) { const h = 118 + r.range(-8, 8); g.save(); g.translate(x, p.y); g.rotate(r.range(-0.05, 0.05)); g.fillStyle = metalFill(g, -3, 6, th.wood); g.fillRect(-3, -h, 6, h); g.fillRect(-17, -h + 9, 34, 4); g.fillStyle = alpha(th.pale, 0.7); for (const d of [-14, 14]) g.fillRect(d - 1.6, -h + 4, 3.2, 5); g.restore(); tops.push([x, p.y - h + 5]) }
+  g.strokeStyle = alpha(th.ink, 0.85); g.lineWidth = 1.3
+  tops.slice(1).forEach(([x, y], i) => { const [a, b] = tops[i]; for (const d of [-14, 14]) { g.beginPath(); g.moveTo(a + d, b); g.quadraticCurveTo((a + x) / 2 + d, Math.max(b, y) + 26, x + d, y); g.stroke() } })
+  const [x, y] = tops.at(-1); g.beginPath(); g.moveTo(x + 14, y); g.bezierCurveTo(x + 50, y + 30, x + 34, y + 70, x + 60, y + 104); g.stroke()
+}, { span: true, z: -1, above: 140 })
+defineProp('kettle-workshop', (g, p, th) => { // where somebody made a friend out of parts
+  const { x, y } = p
+  box(g, x - 52, y - 28, 104, 6, th.wood); rim(g, x - 52, y - 28, 104, th.ground.rim); g.fillStyle = shade(th.wood, -0.45); for (const d of [-48, 43]) g.fillRect(x + d, y - 22, 5, 22)
+  const kettle = (kx, ky, s, tilt = 0) => { g.save(); g.translate(kx, ky); g.scale(s, s); g.rotate(tilt); g.fillStyle = metalFill(g, -10, 20, '#a5683c'); g.beginPath(); g.moveTo(-9, 0); g.bezierCurveTo(-13, -8, -8, -16, 0, -16); g.bezierCurveTo(8, -16, 13, -8, 9, 0); g.closePath(); g.fill(); g.strokeStyle = '#a5683c'; g.lineWidth = 2.6; line(g, 9, -6, 16, -12); g.strokeStyle = '#3a2620'; g.lineWidth = 1.6; g.beginPath(); g.arc(0, -15, 7, Math.PI, 0); g.stroke(); g.restore() }
+  kettle(x - 34, y - 28, 0.9); kettle(x + 30, y - 28, 0.7, 0.5); kettle(x + 62, y, 0.8, -0.3)
+  g.strokeStyle = th.metal; g.lineWidth = 1.4; for (const [d, r] of [[-8, 6], [6, 4.4], [15, 3]]) { g.beginPath(); g.arc(x + d, y - 28 - r, r, 0, TAU); g.stroke(); g.fillStyle = alpha('#bfe4ee', 0.3); g.fill() }
+  g.fillStyle = shade(th.wood, -0.3); g.fillRect(x - 50, y - 92, 100, 4); for (const d of [-40, -22, 0, 18, 38]) { g.strokeStyle = shade(th.metal, 0.1); g.lineWidth = 1.8; line(g, x + d, y - 88, x + d, y - 74); g.lineWidth = 3; line(g, x + d - 3, y - 74, x + d + 3, y - 74) }
+  g.fillStyle = alpha(th.pale, 0.8); g.save(); g.translate(x + 2, y - 64); g.rotate(-0.05); g.fillRect(-15, 0, 30, 24); g.strokeStyle = 'rgba(60,40,30,.8)'; g.lineWidth = 1; g.beginPath(); g.arc(0, 12, 7, 0, TAU); g.moveTo(-3, 5); g.lineTo(3, 5); g.moveTo(7, 11); g.lineTo(11, 7); g.stroke(); g.restore()
+}, { w: 160, h: 110 })
+defineProp('rings', (g, p, th) => { // chalk rings around a lamp hook
+  g.setLineDash([9, 7]); g.lineWidth = 1.4
+  for (const r of p.radii ?? [3, 6, 9]) { g.strokeStyle = alpha(th.pale, 0.2); g.beginPath(); g.arc(p.x, p.y, r * 32, 0, TAU); g.stroke() }
+  g.setLineDash([]); g.textAlign = 'center'; g.font = '600 15px "Segoe Print", "Bradley Hand", cursive'; g.fillStyle = alpha(th.pale, 0.62)
+  for (const r of p.radii ?? [3, 6, 9]) for (const a of p.angles ?? [-0.72]) g.fillText(r, p.x + Math.cos(a) * r * 32 + 9, p.y + Math.sin(a) * r * 32 - 4)
+}, { w: 660, h: 330, below: 330 })
+defineProp('scope', (g, p, th) => { const { x, y } = p; g.strokeStyle = shade(th.metal, -0.25); g.lineWidth = 3; for (const d of [-11, 0, 11]) line(g, x, y - 26, x + d, y); g.save(); g.translate(x, y - 31); g.rotate(-0.16); g.fillStyle = linear(g, 0, -6, 0, 6, [mix(th.light, th.pale, 0.35), shade(th.light, -0.55)]); g.fillRect(-19, -5, 26, 10); g.fillRect(5, -6.5, 17, 13); g.fillStyle = alpha('#bfe4ee', 0.8); g.fillRect(21, -5, 2, 10); g.restore() })
+defineProp('way-lamp', (g, p, th, t) => { // the great lamp at the end of the ridge
+  const { x, y } = p
+  const on = p.lit === true
+  box(g, x - 21, y - 14, 42, 14, th.ground.top, 2); box(g, x - 15, y - 24, 30, 11, mix(th.ground.top, th.ground.base, 0.3), 2)
+  g.fillStyle = metalFill(g, x - 6, 12, th.metal); poly(g, [[x - 7, y - 22], [x - 4, y - 138], [x + 4, y - 138], [x + 7, y - 22]]); g.fill()
+  for (const k of [52, 88, 120]) { g.fillStyle = shade(th.metal, 0.15); g.fillRect(x - 7, y - k, 14, 4) }
+  g.strokeStyle = th.metal; g.lineWidth = 2.4; for (const d of [-1, 1]) { g.beginPath(); g.moveTo(x + d * 4, y - 118); g.quadraticCurveTo(x + d * 18, y - 124, x + d * 15, y - 140); g.stroke() }
+  g.save(); g.translate(x, y - 160); g.scale(2.1, 2.1); lampHead(g, 0, 0, th, on, 1, '#ffc566'); g.restore()
+  if (on) { g.save(); g.globalCompositeOperation = 'lighter'; glow(g, x, y - 160, 90 + Math.sin(t * 5) * 3, '#ffd98a', 0.8); g.restore() }
+}, { live: true, w: 120, h: 230, light: p => (p.lit === true ? { x: p.x, y: p.y - 160, r: 620, color: '#ffbe5c', power: 1, flicker: 0.04 } : null) })
+defineProp('fog-pool', (g, p, th, t) => { for (let i = 0; i < 4; i++) { const w = p.w ?? 380; const x = p.x + Math.sin(t * 0.12 + i * 2) * 40; g.globalAlpha = 0.16; g.fillStyle = radial(g, 0, 0, 1, ['#8ea2bd', 'rgba(142,162,189,0)']); g.save(); g.translate(x, p.y + i * 26); g.scale(w * 0.62, 46 + i * 9); g.fillStyle = radial(g, 0, 0, 1, ['#8ea2bd', 'rgba(142,162,189,0)']); g.fillRect(-1, -1, 2, 2); g.restore() } g.globalAlpha = 1 }, { live: true, w: 700, h: 160, below: 200 })
 export { curve, glow, rng }

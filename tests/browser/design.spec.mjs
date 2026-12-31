@@ -14,7 +14,7 @@ export default test => {
     await h.skipTalk(); h.assert.equal((await h.state()).questText, 'See what is outside.')
     await h.teleport(33.5, 20); await h.page.keyboard.down('Space'); await h.step(1500); h.assert.ok((await h.state()).player.y < 14 * 32, 'the coat lifts'); await h.page.keyboard.up('Space')
     await h.teleport(15.5, 20); await h.press('KeyE', 300); await h.skipTalk(); await h.step(300); h.assert.ok((await h.state()).slate.open, 'the post opens the slate after the talk')
-    await h.page.keyboard.press('Control+Enter'); await h.type('terraform init'); await h.press('Escape', 300); h.assert.equal((await h.state()).dialogue.text, 'Warm.'); await h.skipTalk()
+    await h.page.keyboard.press('Control+Enter'); await h.type('terraform init'); await h.step(200); h.assert.equal((await h.state()).bark, 'Warm.', 'talk over an open slate never takes the keyboard'); await h.press('Escape', 300)
     await h.teleport(53, 20); await h.step(300); h.assert.ok((await h.state()).solved.includes('gorge'), 'reaching the far side counts'); h.assert.equal((await h.state()).questText, 'Cross.')
     await h.shot('design-ch01')
     await h.teleport(126, 12); await h.step(800); h.assert.equal((await h.state()).dialogue.text, 'None answers.')

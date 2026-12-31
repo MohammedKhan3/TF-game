@@ -33,7 +33,7 @@ export class Slate {
     this.chips = h('div.chips', { 'aria-label': 'Quick commands' })
     this.sim = h('details.sim', {}, h('summary', {}, 'simulation'), h('p', {}, 'This slate runs a simulator written for this game. It reads real HCL and follows Terraform 1.x, but every provider, bridge and lamp is fictional. Nothing here reaches a cloud, a registry or your computer.'))
     this.edPane = h('div.pane.ed', {}, h('div.tabbar', {}, this.dirs, this.tabs), h('div.code', {}, this.gutter, h('div.code-wrap', {}, this.hl, this.area)), this.note, this.tray)
-    this.termPane = h('div.pane.term', {}, h('div.termbar', {}, h('span.termname', {}, 'terminal'), this.sim, h('button.x', { onclick: () => game.closeSlate(), 'aria-label': 'Close the slate (Escape)' }, 'esc')), this.out, h('label.term-line', {}, this.ps1, h('span.term-field', {}, this.ghost, this.inp)), this.chips)
+    this.termPane = h('div.pane.term', {}, h('div.termbar', {}, h('span.termname', {}, 'terminal'), this.gauge = h('span.gauge', { hidden: true }), this.sim, this.ask = h('button.x.ask', { onclick: () => game.hint() }, 'ask Nib'), h('button.x', { onclick: () => game.ui.restore(), 'aria-label': 'Restore the page or the place' }, 'restore'), h('button.x', { onclick: () => game.closeSlate(), 'aria-label': 'Close the slate (Escape)' }, 'esc')), this.out, h('label.term-line', {}, this.ps1, h('span.term-field', {}, this.ghost, this.inp)), this.chips)
     this.swap = h('div.swap', { role: 'tablist' }, h('button', { onclick: () => this.pane('ed') }, 'Page'), h('button', { onclick: () => this.pane('term') }, 'Terminal'))
     this.el = h('section.slate', { hidden: true, 'aria-label': 'Slate' }, this.back, this.swap, h('div.slate-in', {}, this.edPane, this.termPane), h('div.sr', {}, 'Control+Enter moves between page and terminal. Escape closes the slate.'))
     root.append(this.el)
@@ -50,6 +50,8 @@ export class Slate {
     area.addEventListener('keydown', e => this.edKey(e))
     inp.addEventListener('keydown', e => this.termKey(e))
     inp.addEventListener('input', () => this.suggest())
+    // Clicking "on main.tf line 14" goes there.
+    this.out.addEventListener('click', e => { const m = /on (\S+) line (\d+)/.exec(e.target.textContent ?? ''); if (m && e.target.classList.contains('l') && !String(getSelection())) this.goto(m[1], Number(m[2])) })
     this.out.addEventListener('mouseup', () => { if (!String(getSelection())) inp.focus({ preventScroll: true }) })
     this.el.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.game.closeSlate() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (document.activeElement === area) { this.pane('term'); inp.focus() } else { this.pane('ed'); area.focus() } } else if (e.key === 'Tab' && e.target !== area && e.target !== inp) { const f = focusables(this.el); const i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus() }
@@ -65,12 +67,37 @@ export class Slate {
     this.refresh()
     this.paintBack()
     requestAnimationFrame(() => this.el.classList.add('up'))
-    if (!this.greeted) { this.greeted = true; this.print([{ text: 'Terraform v1.17.3 on slate_cracked', cls: 'dim' }, { text: 'type "help" for commands. Tab completes, Up recalls.', cls: 'dim' }]) }
+    if (!this.greeted) { this.greeted = true; this.print([{ text: 'Buttons below, or type. "help" lists what the slate knows.', cls: 'dim' }]) }
     if (!this.scroll.seen) { this.scroll.seen = true; this.aim() }
     ;(matchMedia('(pointer: coarse)').matches ? this.out : this.focusFirst === 'term' ? this.inp : this.area).focus({ preventScroll: true })
   }
+  /** Selects a line of a file, for Nib and for clicks on an error. */
+  goto(file, line) {
+    if (this.ws.files[file] === undefined) return
+    if (this.file !== file) { this.file = file; this.refresh() }
+    const lines = this.area.value.split('\n')
+    const at = lines.slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0)
+    this.pane('ed')
+    if (this.open) this.area.focus({ preventScroll: true })
+    this.area.setSelectionRange(at, at + (lines[line - 1]?.length ?? 0))
+    this.reveal(line)
+  }
+  reveal(line) { const lh = parseFloat(getComputedStyle(this.area).lineHeight) || 19; const y = (line - 1) * lh; if (y < this.area.scrollTop || y > this.area.scrollTop + this.area.clientHeight - lh * 2) this.area.scrollTop = Math.max(0, y - this.area.clientHeight / 2); this.sync() }
+  /** A pencil dot in the margin where the hint is about: the line holding `text`, or the end of the page. */
+  pencil(text) { this.dot = text; if (this.open) { this.paint(); const n = this.dotLine(); if (n) this.reveal(n) } }
+  dotLine() { if (!this.dot) return 0; const lines = this.area.value.split('\n'); const i = lines.findIndex(l => l.includes(this.dot)); return i >= 0 ? i + 1 : lines.length }
+  offer(on) { if (this.offered !== on) { this.offered = on; this.ask.classList.toggle('ready', on) } }
+  /** `timber 12 / 20`: what the place can spend. Only where there is a store. */
+  paintGauge() {
+    const { cloud } = this.game.session
+    const store = cloud.find('reach_store')?.attrs
+    this.gauge.hidden = !store
+    if (!store) return
+    const used = { timber: cloud.list('reach_bridge').reduce((n, b) => n + b.attrs.length, 0), oil: cloud.list('reach_lamp').reduce((n, b) => n + b.attrs.brightness, 0) }
+    this.gauge.replaceChildren(...['timber', 'oil'].filter(k => store[k] !== undefined && (k === 'timber' || used.oil || this.game.found.some(f => f.id === 'lamp'))).map(k => h('span', { title: `${store[k] - used[k]} of ${store[k]} left` }, `${k} `, h('b', {}, `${used[k]} / ${store[k]}`))))
+  }
   /** Forgets everything that belongs to the previous level. */
-  reset() { this.file = null; this.marks = {}; this.pending = []; this.scroll = {}; this.greeted = false; this.awaiting = null; clear(this.out); this.say(''); this.prompt(null); this.el.classList.remove('busy') }
+  reset() { this.file = null; this.marks = {}; this.pending = []; this.scroll = {}; this.greeted = false; this.awaiting = null; this.dot = null; clear(this.out); this.say(''); this.prompt(null); this.el.classList.remove('busy') }
   hide() { this.open = false; this.el.classList.remove('up'); this.el.hidden = true; document.activeElement?.blur() }
   /** Rebuilds tabs, chips and tray from the workspace. */
   refresh() {
@@ -85,6 +112,7 @@ export class Slate {
     this.load()
     this.paintTray()
     this.paintChips()
+    this.paintGauge()
   }
   files() { const order = f => (f === 'main.tf' ? 0 : f === LOCK ? 9 : f.includes('/') ? 5 : f.endsWith('.tfvars') ? 3 : 1); return Object.keys(this.ws.files).sort((a, b) => order(a) - order(b) || (a < b ? -1 : 1)) }
   readonly(f) { return f === LOCK || (this.game.wsInfo().readonly ?? []).includes(f) }
@@ -116,7 +144,8 @@ export class Slate {
     this.hl.replaceChildren(...toks.map(t => (t.cls === 'plain' ? t.text : h(`span.t-${t.cls}`, {}, t.text))), '\n')
     const n = text.split('\n').length
     const marks = new Map((this.marks[this.file] ?? []).map(m => [m.line, m]))
-    this.gutter.replaceChildren(...Array.from({ length: n }, (_, i) => h(marks.has(i + 1) ? `div.ln.${marks.get(i + 1).severity}` : 'div.ln', {}, i + 1)))
+    const dot = this.dotLine()
+    this.gutter.replaceChildren(...Array.from({ length: n }, (_, i) => h(marks.has(i + 1) ? `div.ln.${marks.get(i + 1).severity}` : i + 1 === dot ? 'div.ln.dot' : 'div.ln', {}, i + 1)))
     this.hl.querySelectorAll('.errline').forEach(e => e.remove())
     for (const [line, m] of marks) this.hl.append(h(`div.errline.${m.severity}`, { style: `top: calc(var(--lh) * ${line - 1})` }))
     this.sync()

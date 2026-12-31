@@ -1,9 +1,8 @@
 // The Caretaker: a small procedural skeleton in an oversized coat, with springy hem, sleeves and scarf.
 import { TAU, alpha, clamp, damp, glow, lerp, line, linear, mix } from '../../engine/util.js'
 
-const COAT = '#c8862f'
-const COAT_D = '#7d4a1b'
-const COAT_L = '#efb75a'
+const OCHRE = { mid: '#c8862f', dark: '#7d4a1b', light: '#efb75a', line: '#2a1408' }
+const LINEN = { mid: '#8a92a3', dark: '#565d70', light: '#c3c9d3', line: '#1c2130' } // the shirt you wake in
 const DARK = '#141218'
 
 export class Caretaker {
@@ -23,7 +22,12 @@ export class Caretaker {
     this.pose = null // 'slate' | 'interact' | 'sleep' | 'sit'
     this.poseT = 0
     this.stepSide = 0
+    this.C = OCHRE
+    this.coat = true
+    this.slate = true
   }
+  /** What the Caretaker has on: {coat, slate}. */
+  wear({ coat = true, slate = true }) { this.coat = coat; this.slate = slate; this.C = coat ? OCHRE : LINEN }
   /** Returns 'step' when a foot lands. */
   update(dt, p, wind = 0) {
     let ev = null
@@ -49,6 +53,7 @@ export class Caretaker {
     }
     this.blink -= dt
     if (this.blink < -0.12) this.blink = 1.8 + Math.random() * 4
+    this.sat = damp(this.sat ?? 0, this.pose === 'sit' || this.pose === 'sleep' ? 1 : 0, 7, dt) // blends sitting down and getting up
     this.poseT = this.pose ? Math.min(1, this.poseT + dt * 5) : Math.max(0, this.poseT - dt * 6)
     // Scarf: verlet rope pinned at the nape, in world space.
     const crouch = p.crouching ? 13 : 0
@@ -84,9 +89,12 @@ export class Caretaker {
     const climbing = p.mode === 'climb'
     const swim = p.mode === 'swim'
     const ph = this.phase
-    this.drawScarf(g, th)
+    const lying = this.pose === 'sleep'
+    const sit = this.sat ?? 0
+    if (this.coat && !lying) this.drawScarf(g, th)
     g.save()
-    g.translate(x, feet)
+    g.translate(x, feet - sit * 9)
+    if (lying) { g.translate(-22, -14); g.rotate(-1.5) }
     g.scale(1 + this.squash * 0.6, 1 - this.squash)
     g.scale(face * turnK, 1)
     g.rotate((climbing ? 0 : this.lean * face) + (swim ? 0.25 : 0))
@@ -97,6 +105,7 @@ export class Caretaker {
     // Legs
     const air = p.mode === 'air'
     const foot = s => {
+      if (sit > 0.05 && !lying) return [(s ? 12 : 9) * sit, sit * 9]
       const a = ph + (s ? Math.PI : 0)
       if (climbing) return [s ? 3 : -3, -3 - (Math.sin(a) * 0.5 + 0.5) * 7]
       if (air) return s ? [lerp(5, 7, this.lift), lerp(-9, -2, clamp(this.lift + 0.5, 0, 1))] : [lerp(-7, -4, this.lift), lerp(-2, -4, clamp(this.lift + 0.5, 0, 1))]
@@ -119,11 +128,11 @@ export class Caretaker {
     const swing = climbing ? Math.sin(ph) * 6 : run ? Math.sin(ph) * 8 * run : Math.sin(t * 1.4) * 0.6
     const slate = this.pose === 'slate' ? this.poseT : 0
     const reach = this.pose === 'interact' ? Math.sin(this.poseT * Math.PI * 0.5) : 0
-    this.sleeve(g, 3, sh + 4, climbing ? [6, sh - 6 - swing] : [lerp(4 - swing, 11, Math.max(slate, 0)), lerp(sh + 17, sh + 11, slate)], COAT_D, 0.75)
+    this.sleeve(g, 3, sh + 4, climbing ? [6, sh - 6 - swing] : [lerp(4 - swing, 11, Math.max(slate, 0)), lerp(sh + 17, sh + 11, slate)], this.C.dark, 0.75)
     // Coat body
     const h = this.hem.map(v => v * face)
-    const flare = 1 + Math.max(0, -this.lift) * 0.1 + Math.max(0, this.lift) * 0.45
-    const hemY = -6.5 + crouch * 2.5 - Math.max(0, this.lift) * 7
+    const flare = (this.coat ? 1 : 0.72) + Math.max(0, -this.lift) * 0.1 + Math.max(0, this.lift) * 0.45
+    const hemY = (this.coat ? -6.5 : -10.5) + crouch * 2.5 - Math.max(0, this.lift) * 7
     const back = [-11.5 * flare + h[2], hemY - 1 + Math.abs(h[2]) * -0.22]
     const mid = [h[1] * 0.8, hemY + 2]
     const front = [10.5 * flare + h[0] * 0.7, hemY]
@@ -137,7 +146,7 @@ export class Caretaker {
       g.closePath()
     }
     body()
-    g.fillStyle = linear(g, -10, 0, 11, -4, [[0, COAT_D], [0.42, COAT], [0.85, COAT_L], [1, mix(COAT_L, th?.light ?? COAT_L, 0.4)]])
+    g.fillStyle = linear(g, -10, 0, 11, -4, [[0, this.C.dark], [0.42, this.C.mid], [0.85, this.C.light], [1, mix(this.C.light, th?.light ?? this.C.light, 0.4)]])
     g.fill()
     g.save()
     g.clip()
@@ -146,26 +155,27 @@ export class Caretaker {
     g.strokeStyle = alpha('#4a270f', 0.65) // folds and seam
     g.lineWidth = 1
     g.beginPath(); g.moveTo(2, sh + 5); g.quadraticCurveTo(4, hip, 4 + h[0] * 0.5, 2); g.moveTo(-4, sh + 8); g.quadraticCurveTo(-6, hip, -5 + h[2] * 0.7, 2); g.stroke()
+    if (this.coat) {
     g.fillStyle = '#5d3514'
     g.fillRect(-14, hip - 6.5, 30, 2.6) // belt
     g.fillStyle = '#f7d48a'
     g.fillRect(3.4, hip - 7, 3, 3.4)
-    g.fillStyle = alpha(COAT_L, 0.5) // patch
+    g.fillStyle = alpha(this.C.light, 0.5) // patch
     g.fillRect(-7.5, hip + 0.5, 4.6, 4.4)
     g.strokeStyle = alpha('#4a270f', 0.8); g.lineWidth = 0.6; g.setLineDash([1.2, 1]); g.strokeRect(-7.5, hip + 0.5, 4.6, 4.4); g.setLineDash([])
+    }
     g.restore()
     body(); g.strokeStyle = alpha('#2a1408', 0.55); g.lineWidth = 0.9; g.stroke()
     // Strap and slate at the hip
-    g.strokeStyle = '#33201a'; g.lineWidth = 1.7
-    line(g, 5, sh + 1, -7, hip + 1)
-    if (slate < 0.5) { g.save(); g.translate(-8.5 + h[2] * 0.25, hip + 2); g.rotate(0.18 + h[2] * 0.02); slab(g, 0.92); g.restore() }
+    if (this.slate) { g.strokeStyle = '#33201a'; g.lineWidth = 1.7; line(g, 5, sh + 1, -7, hip + 1) }
+    if (this.slate && slate < 0.5) { g.save(); g.translate(-8.5 + h[2] * 0.25, hip + 2); g.rotate(0.18 + h[2] * 0.02); slab(g, 0.92); g.restore() }
     // Hood
-    this.hood(g, sh, run, p, t)
+    if (this.coat) this.hood(g, sh, run, p, t); else this.head(g, sh, t)
     // Near sleeve, over everything
     if (slate > 0.02) { g.save(); g.translate(lerp(6, 12.5, slate), lerp(hip, sh + 9, slate)); g.rotate(-0.25); slab(g, 1.25); g.restore() }
     const hand = climbing ? [6.5, sh - 4 + swing] : [lerp(lerp(-1 + swing, 9.5, slate), 15, reach), lerp(lerp(sh + 18 - Math.abs(swing) * 0.3, sh + 13, slate), sh + 6, reach)]
     if (air && !slate) { hand[0] = lerp(-7, 8, clamp(this.lift + 0.5, 0, 1)); hand[1] = sh + lerp(15, 3, clamp(this.lift, 0, 1)) }
-    this.sleeve(g, -2.5, sh + 4, hand, COAT, 1)
+    this.sleeve(g, -2.5, sh + 4, hand, this.C.mid, 1)
     g.restore()
   }
   sleeve(g, x, y, [hx, hy], color, k) {
@@ -182,7 +192,7 @@ export class Caretaker {
     g.quadraticCurveTo(x + dx * 0.5 + nx * 3.4, y + dy * 0.5 + ny * 3.4, x + nx * 3.4, y + ny * 3.4)
     g.closePath(); g.fill()
     g.strokeStyle = alpha('#2a1408', 0.5 * k); g.lineWidth = 0.8; g.stroke()
-    g.strokeStyle = alpha(COAT_L, 0.7 * k); g.lineWidth = 1.2
+    g.strokeStyle = alpha(this.C.light, 0.7 * k); g.lineWidth = 1.2
     line(g, hx - nx * 4.2 - dx / d * 2, hy - ny * 4.2 - dy / d * 2, hx + nx * 4.2 - dx / d * 2, hy + ny * 4.2 - dy / d * 2)
   }
   hood(g, sh, run, p, t) {
@@ -197,16 +207,30 @@ export class Caretaker {
     g.bezierCurveTo(10, -9.5, 10, -2, 7.5, 3)
     g.quadraticCurveTo(0, 6.2, -7.5, 3)
     g.closePath()
-    g.fillStyle = linear(g, -9, -8, 9, -4, [[0, COAT_D], [0.5, COAT], [1, COAT_L]])
+    g.fillStyle = linear(g, -9, -8, 9, -4, [[0, this.C.dark], [0.5, this.C.mid], [1, this.C.light]])
     g.fill()
     g.strokeStyle = alpha('#2a1408', 0.55); g.lineWidth = 0.9; g.stroke()
     g.fillStyle = DARK // the dark inside the hood
     g.beginPath(); g.ellipse(4.2, -5.2, 5, 6.6, -0.1, 0, TAU); g.fill()
-    g.strokeStyle = alpha(COAT_L, 0.9); g.lineWidth = 1.3
+    g.strokeStyle = alpha(this.C.light, 0.9); g.lineWidth = 1.3
     g.beginPath(); g.ellipse(4.2, -5.2, 5, 6.6, -0.1, -2.4, 1.5); g.stroke()
     const shut = this.blink < 0 || this.pose === 'sleep'
     g.fillStyle = '#ffeec2'
     for (const ex of [3.4, 7]) { if (shut) g.fillRect(ex - 1.1, -4.7, 2.2, 0.7); else { g.beginPath(); g.ellipse(ex, -5, 0.95, 1.55, 0, 0, TAU); g.fill() } }
+    g.restore()
+  }
+  /** Bare-headed: dark hair on end, the same two small lights. */
+  head(g, sh, t) {
+    g.save()
+    g.translate(1, sh - 1)
+    g.rotate(-this.lean * 0.4 + Math.sin(t * 0.9) * 0.02 + this.look)
+    g.fillStyle = '#17141b'
+    g.beginPath(); g.ellipse(0.4, -6, 6.6, 7.4, 0, 0, TAU); g.fill()
+    g.beginPath(); g.moveTo(-6, -7); for (const [x, y] of [[-10, -11], [-5.6, -11.5], [-7.4, -17], [-2.2, -13.4], [-0.6, -18.6], [2.4, -13.6], [6.4, -16], [6.4, -9]]) g.lineTo(x, y); g.closePath(); g.fill()
+    g.strokeStyle = alpha('#c3c9d3', 0.35); g.lineWidth = 0.9; g.beginPath(); g.arc(0.4, -6, 6.6, -1.2, 0.5); g.stroke()
+    const shut = this.blink < 0 || this.pose === 'sleep'
+    g.fillStyle = '#ffeec2'
+    for (const ex of [2.6, 5.4]) { if (shut) g.fillRect(ex - 1, -5.6, 2, 0.7); else { g.beginPath(); g.ellipse(ex, -5.9, 0.9, 1.4, 0, 0, TAU); g.fill() } }
     g.restore()
   }
   drawScarf(g, th) {

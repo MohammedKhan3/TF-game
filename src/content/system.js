@@ -16,5 +16,6 @@ export const SYSTEM = {
   'sys.nib.locked': rotate(nib("Someone's got the pen. We wait, or we go and find them.", 'worried')),
   'sys.nib.fall': rotate(nib("We'll call that a survey.", 'happy'), nib("The bottom's still there, then. Good to know.", 'calm')),
   'sys.nib.idle': rotate(nib("Take your time. I've had practice.", 'calm')),
-  'sys.nib.offer_hint': rotate(nib('I do have opinions, if you want one. Press H.', 'calm')),
+  'sys.nib.offer_air': nib('That one again. I could ask the air to be kinder about it.', 'calm'),
+  'sys.nib.read_out': nib('Shall I read you the page on this? Out loud, slowly, no charge.', 'calm'),
 }

@@ -97,6 +97,7 @@ export class AudioEngine {
   // --- effects
   step(surface = 'stone', soft = false) { const [f, k] = SURFACE[surface] ?? SURFACE.stone; const r = 0.85 + Math.random() * 0.3; this.noise({ f: f * r, q: surface === 'metal' ? 6 : 1.1, d: 0.05 * k, v: soft ? 0.05 : 0.11 }); if (surface === 'wood') this.tone({ f: 130 * r, d: 0.06, v: 0.1 }); if (surface === 'metal') this.tone({ f: 640 * r, d: 0.09, v: 0.025, type: 'triangle' }) }
   play(name, o = {}) {
+    this.onPlay?.(name) // sound captions work without sound
     if (!this.ready) return
     switch (name) {
       case 'jump': this.noise({ f: 500, f2: 1500, d: 0.12, v: 0.07 }); this.tone({ f: 190, f2: 330, d: 0.1, v: 0.05, type: 'triangle' }); break
@@ -121,6 +122,13 @@ export class AudioEngine {
       case 'fall': this.tone({ f: 300, f2: 70, d: 0.6, v: 0.09, type: 'triangle', wet: 0.4 }); break
       case 'achievement': [523, 659, 784, 1047].forEach((f, i) => this.tone({ f, t: i * 0.09, d: 0.5, v: 0.07, type: 'triangle', wet: 0.5 })); break
       case 'thud': this.tone({ f: 70, f2: 35, d: 0.5, v: 0.3 }); this.noise({ f: 200, d: 0.3, v: 0.12 }); break
+      case 'stamp': this.tone({ f: 120, f2: 60, d: 0.14, v: 0.26, type: 'triangle' }); this.noise({ f: 700, d: 0.05, v: 0.14 }); break
+      case 'warm': this.tone({ f: 73, f2: 110, a: 0.9, d: 2.6, v: 0.13, type: 'sawtooth', cut: 420, wet: 0.5 }); [294, 440, 587].forEach((f, i) => this.tone({ f, t: 0.5 + i * 0.35, a: 0.25, d: 1.8, v: 0.045, wet: 0.8 })); break
+      case 'secret': [784, 988, 1175, 1568].forEach((f, i) => this.tone({ f, t: i * 0.13, a: 0.02, d: 0.9, v: 0.05, wet: 0.8 })); this.noise({ f: 2600, f2: 3400, q: 9, a: 0.5, d: 1.2, v: 0.03, wet: 0.6 }); break
+      case 'gust': this.noise({ f: 260, f2: 900, q: 1.2, a: 0.5, d: 1.5, v: 0.09, wet: 0.3 }); break
+      case 'cloth': this.noise({ f: 420, f2: 190, q: 0.9, a: 0.02, d: 0.22, v: 0.16 }); this.noise({ f: 1300, q: 1.4, t: 0.05, d: 0.09, v: 0.05 }); break
+      case 'hint': this.tone({ f: 1175, d: 0.05, v: 0.035, type: 'triangle' }); this.tone({ f: 1175, t: 0.18, d: 0.05, v: 0.03, type: 'triangle' }); break
+      case 'bell': this.tone({ f: 294, a: 0.004, d: 4.2, v: 0.14, wet: 0.9 }); this.tone({ f: 811, a: 0.003, d: 2.2, v: 0.035, wet: 0.9 }); break
       default: break
     }
   }

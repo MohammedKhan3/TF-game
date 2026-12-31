@@ -146,11 +146,10 @@ export class Backdrop {
     const key = `${Math.round(vw)}x${Math.round(vh)}@${scale.toFixed(2)}`
     if (key === this.key) return
     this.key = key
+    this.scale = scale
     const th = this.th
     // Sky
-    const k = Math.min(scale, 1.5)
-    this.k = Math.min(scale * 0.66, 1.2)
-    this.buffer = makeCanvas(vw * this.k, vh * this.k)
+    const k = this.k = Math.min(scale, 1.6)
     this.sky = makeCanvas(vw * k, vh * k)
     const g = this.sky.getContext('2d')
     g.scale(k, k)
@@ -182,8 +181,10 @@ export class Backdrop {
     // High cloud streaks
     for (let i = 0; i < 5; i++) fogBand(g, vw, vh * (0.06 + i * 0.1), vh * 0.14, i % 2 ? th.sky.at(-1) : th.fog, 0.1, i * 317, 2.6 + i * 0.5)
     // Ridges
-    this.layers = LAYERS.map((L, i) => this.ridge(L, i, vh, Math.min(scale * 0.8, 1.4)))
-    this.near = this.foreground(vh, Math.min(scale, 1))
+    this.layers = LAYERS.map((L, i) => this.ridge(L, i, vh, k))
+    this.fogs = LAYERS.map((L, i) => fogStrip(170 + i * 16, mix(th.fog, th.sky.at(-1), 0.35 - i * 0.08), 2.4 - i * 0.25, k))
+    this.fogs.push(fogStrip(vh * 0.46, th.fog, 3, k))
+    this.near = this.foreground(vh, k)
   }
   ridge(L, i, vh, k) {
     const th = this.th
@@ -280,36 +281,38 @@ export class Backdrop {
     return { c, H }
   }
 
-  /** The backdrop is composed at reduced resolution: cheaper, and the slight softness reads as distance. */
-  draw(out, cam, dt, bounds, quality = 1) {
+  /**
+   * Every layer is baked at screen resolution and copied to whole pixels: an unscaled copy costs a tenth of a scaled one when a
+   * machine has no graphics card. Above 1.6 pixels per unit (dense screens) the sprites are scaled instead, to save memory.
+   */
+  draw(g, cam, dt, bounds, quality = 1) {
     this.t += dt
-    const th = this.th
+    const { th, k } = this
     const vw = cam.w
     const vh = cam.h
-    const k = this.k
-    const g = this.buffer.getContext('2d')
-    g.setTransform(k, 0, 0, k, 0, 0)
-    this.compose(g, cam, bounds, quality, th, vw, vh)
-    out.drawImage(this.buffer, 0, 0, vw, vh)
-  }
-  compose(g, cam, bounds, quality, th, vw, vh) {
-    g.drawImage(this.sky, 0, 0, vw, vh)
+    const X = this.scale / k // sprite pixels -> screen pixels
+    const W = Math.ceil(vw * k)
+    const H = Math.ceil(vh * k)
+    g.save()
+    g.setTransform(X, 0, 0, X, 0, 0)
+    g.imageSmoothingQuality = 'low'
+    g.drawImage(this.sky, 0, 0)
     // Vertical parallax relative to the middle of the level.
     const midY = bounds ? bounds.y + bounds.h - vh * 0.5 : 0
     const dy = clamp((cam.y + cam.h / cam.zoom / 2) - midY, -900, 400)
+    const topOf = l => Math.round((vh * l.L.y - l.top - dy * l.L.f * 0.5) * k)
     this.layers.forEach((l, i) => {
-      const w = PERIOD
-      const x0 = -Math.round(((((cam.x * l.L.f + i * 411) % w) + w) % w) * this.k) / this.k
-      const y = vh * l.L.y - l.top - dy * l.L.f * 0.5
-      // Only the part that nearer ridges do not cover.
+      const w = l.c.width
+      const x0 = -Math.round((((cam.x * l.L.f + i * 411) % PERIOD) + PERIOD) % PERIOD * k)
+      const y = topOf(l)
       const next = this.layers[i + 1]
-      const h = next ? Math.min(l.H, vh * next.L.y - dy * next.L.f * 0.5 + next.L.h + 12 - y) : Math.min(l.H, vh - y)
-      const sk = l.c.height / l.H
-      if (h > 0) for (let x = x0; x < vw; x += w) { const a = Math.max(0, -x); const b = Math.min(w, vw - x); if (b > a) g.drawImage(l.c, a * sk, 0, (b - a) * sk, h * sk, x + a, y, b - a + 1.5, h) }
-      if (y + l.H < vh) { g.fillStyle = mix(th.ridge[i], th.fog, 0.5); g.fillRect(0, y + l.H - 1, vw, vh - y - l.H + 1) }
-      const fa = th.fogA * [0.75, 0.7, 0.55, 0.4][i]
-      fogBand(g, vw, y + l.top + l.L.h * 0.25, 170 + i * 16, mix(th.fog, th.sky.at(-1), 0.35 - i * 0.08), fa, cam.x * l.L.f * 1.1 + this.t * (5 + i * 5) + i * 200, 2.4 - i * 0.25)
+      // Only the part that nearer ridges do not cover.
+      const h = Math.round(Math.min(l.c.height, next ? topOf(next) + (next.top + next.L.h + 12) * k - y : H - y))
+      if (h > 0) for (let x = x0; x < W; x += w) { const a = Math.max(0, -x); const b = Math.min(w, W - x); if (b > a) g.drawImage(l.c, a, 0, b - a, h, x + a, y, b - a, h) }
+      if (y + l.c.height < H) { g.fillStyle = mix(th.ridge[i], th.fog, 0.5); g.fillRect(0, y + l.c.height - 1, W, H - y - l.c.height + 1) }
+      this.fogs[i](g, W, H, y + Math.round((l.top + l.L.h * 0.25) * k), th.fogA * [0.75, 0.7, 0.55, 0.4][i], (cam.x * l.L.f * 1.1 + this.t * (5 + i * 5) + i * 200) * k)
     })
+    g.restore()
     if (th.shafts && quality) this.shafts(g, vw, vh, cam)
   }
   shafts(g, vw, vh, cam) {
@@ -325,13 +328,30 @@ export class Backdrop {
     g.restore()
   }
   front(g, cam, bounds) {
-    const vw = cam.w
-    const vh = cam.h
-    const w = PERIOD
+    const { k } = this
+    const X = this.scale / k
+    const W = Math.ceil(cam.w * k)
+    const H = Math.ceil(cam.h * k)
     const low = bounds ? clamp((cam.y + cam.h / cam.zoom - (bounds.y + bounds.h)) * 1.3, -260, 0) : 0
-    const y = vh - this.near.H + 34 - low
-    if (y < vh) { const x0 = -((((cam.x * 1.45) % w) + w) % w); for (let x = x0; x < vw; x += w) g.drawImage(this.near.c, x, y, w, this.near.H) }
-    fogBand(g, vw, vh * 0.66 - low * 0.4, vh * 0.46, this.th.fog, this.th.fogA * 0.28, cam.x * 1.15 + this.t * 26, 3)
+    const y = Math.round((cam.h - this.near.H + 34 - low) * k)
+    g.save()
+    g.setTransform(X, 0, 0, X, 0, 0)
+    const { c } = this.near
+    if (y < H) for (let x = -Math.round((((cam.x * 1.45) % PERIOD) + PERIOD) % PERIOD * k); x < W; x += c.width) if (x + c.width > 0) g.drawImage(c, x, y)
+    this.fogs[4](g, W, H, Math.round((cam.h * 0.66 - low * 0.4) * k), this.th.fogA * 0.28, (cam.x * 1.15 + this.t * 26) * k)
+    g.restore()
+  }
+}
+/** A fog band baked at its final size, so that drawing it is a plain copy. */
+function fogStrip(h, color, scale, k) {
+  const tex = fogTint(color)
+  const c = makeCanvas(tex.width * scale * k, h * k)
+  c.getContext('2d').drawImage(tex, 0, 0, c.width, c.height)
+  return (g, W, H, y, a, scroll) => {
+    if (y >= H || y + c.height <= 0) return
+    g.globalAlpha = a
+    for (let x = -Math.round(((scroll % c.width) + c.width) % c.width); x < W; x += c.width) { const s = Math.max(0, -x); const w = Math.min(c.width - s, W - x - s); if (w > 0) g.drawImage(c, s, 0, w, c.height, x + s, y, w, c.height) }
+    g.globalAlpha = 1
   }
 }
 export { glow }

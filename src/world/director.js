@@ -4,6 +4,7 @@ import { chapters } from '../content/configs/index.js'
 import { SYSTEM } from '../content/system.js'
 import { TILE } from '../engine/util.js'
 import { ENTITIES, test } from './entities.js'
+import { Hints } from './hints.js'
 
 const talks = list => arr(list).some(a => a.say !== undefined || a.bark !== undefined)
 const arr = x => (x === undefined || x === null ? [] : Array.isArray(x) ? x : [x])
@@ -19,14 +20,12 @@ export class Director {
     this.begun = new Set(saved?.begun)
     this.quest = saved?.quest ?? null
     this.rotation = saved?.rotation ?? {}
-    this.hintAt = saved?.hintAt ?? {}
+    this.hints = new Hints(this, saved?.hints)
     this.scripts = [] // FIFO of {actions, i, busy}
     this.barks = []
     this.bark = null
-    this.fails = 0
-    this.idle = 0
   }
-  serialize() { return { fired: [...this.fired], solved: [...this.solved], begun: [...this.begun], quest: this.quest, rotation: this.rotation, hintAt: this.hintAt } }
+  serialize() { return { fired: [...this.fired], solved: [...this.solved], begun: [...this.begun], quest: this.quest, rotation: this.rotation, hints: this.hints.serialize() } }
   get def() { return chapters[this.game.session.id] }
 
   // --- triggers: {id?, on: 'event' | [events], if?, once? (default true), do: [actions], parallel?}
@@ -43,6 +42,8 @@ export class Director {
       this.fired.add(id)
       this.run(t.do, t.parallel)
     })
+    if (/^(inspect|pickup|flag|talk|solved):/.test(name)) this.hints.progress()
+    if (name.startsWith('enter:')) this.game.mastery.check('enter', { id: name.slice(6) })
     this.game.onEvent?.(name, data)
   }
   run(actions, parallel) { const s = { actions: [...arr(actions)], i: 0, busy: null }; if (parallel) { this.side = [...(this.side ?? []), s] } else this.scripts.push(s) }
@@ -50,6 +51,7 @@ export class Director {
 
   update(dt) {
     this.dt = dt
+    this.hints.update(dt)
     this.advance(this.scripts)
     if (this.side?.length) { for (const s of [...this.side]) { const one = [s]; this.advance(one); if (!one.length) this.side.splice(this.side.indexOf(s), 1) } }
     this.updateBarks(dt)
@@ -69,14 +71,21 @@ export class Director {
     if (typeof a === 'function') { a(G.ctx(), G); return null }
     const timer = (t, blocks = true) => ({ blocks, done: dt => (t -= dt) <= 0 })
     if (a.if !== undefined) { script.actions.splice(script.i, 0, ...arr(test(a.if, W) ? a.then : a.else)); return null }
-    if (a.say !== undefined) { const lines = this.resolve(a.say); if (!lines.length) return null; let over = false; G.ui.dialogue.play(lines, () => { over = true }); return { blocks: true, done: () => over } }
-    if (a.choose) { let over = false; G.ui.dialogue.choose(a.choose, o => { over = true; script.actions.splice(script.i, 0, ...arr(o.do)) }); return { blocks: true, done: () => over } }
-    if (a.bark !== undefined) { this.speak(a.bark, a); return null }
+    if (a.say !== undefined) {
+      const lines = this.resolve(a.say)
+      if (!lines.length) return null
+      // Over an open slate people talk past it: nothing takes the keyboard away from the page.
+      if (G.ui.slate.open) { this.speak(a.say, { fresh: true }); return null }
+      let over = false; G.ui.dialogue.play(lines, () => { over = true })
+      return { blocks: true, done: () => over }
+    }
+    if (a.choose) { if (G.ui.slate.open) G.closeSlate(true); let over = false; G.ui.dialogue.choose(a.choose, o => { over = true; script.actions.splice(script.i, 0, ...arr(o.do)) }); return { blocks: true, done: () => over } }
+    if (a.bark !== undefined) { this.speak(a.bark, { ...a, fresh: G.ui.slate.open }); return null }
     if (a.wait !== undefined) return timer(a.wait, a.blocks ?? false)
     if (a.flag !== undefined) { if (typeof a.flag === 'string') W.setFlag(a.flag, a.value ?? true); else for (const [k, v] of Object.entries(a.flag)) W.setFlag(k, v); return null }
     if (a.give !== undefined) { for (const id of arr(a.give)) G.give(id); return null }
     if (a.lore !== undefined) { G.unlockLore(a.lore, a.open !== false); return a.open === false ? null : { blocks: true, done: () => !G.ui.isOpen('reader') } }
-    if (a.journal !== undefined) { for (const id of arr(a.journal)) G.unlockJournal(id); return null }
+    if (a.journal !== undefined) { G.unlockJournal(arr(a.journal)); return null }
     if (a.quest !== undefined) { this.setQuest(a.quest); return null }
     if (a.bypass !== undefined) { this.bypass(a.bypass); return null }
     if (a.begin !== undefined) { this.begin(a.begin); return null }
@@ -85,7 +94,10 @@ export class Director {
     if (a.nib !== undefined) { const n = a.nib ?? {}; if (n.mood) W.nib.mood = n.mood; if (n.to !== undefined) W.nib.goal = n.to && { x: n.to[0] * TILE, y: n.to[1] * TILE }; if (n.visible !== undefined) W.nib.visible = n.visible; if (n.flare) W.nib.flare = n.flare; if (n.look !== undefined) W.lookAt = n.look && this.point(n.look); return null }
     if (a.event !== undefined) { this.def.events[a.event](G.session); let over = false; W.reconcile(() => { over = true; this.check() }); return { blocks: false, done: () => over } }
     if (a.walk) { W.byId[a.walk.id].walkTo = a.walk.to * TILE; return null }
-    if (a.pose !== undefined) { W.art.pose = a.pose; return null }
+    if (a.pose !== undefined) { W.art.pose = a.pose; W.art.poseHold = 0; return null }
+    if (a.keys) { G.ui.tutor.show(a.keys); return null }
+    if (a.card) { G.ui.chapterCard(this.level); return null }
+    if (a.place) { W.nib.place(a.place[0] * TILE, a.place[1] * TILE); return null }
     if (a.slate !== undefined) { if (typeof a.slate === 'string' && G.level.slate && !G.slateReady()) return null; if (a.slate) G.openSlate(typeof a.slate === 'string' ? a.slate : undefined, a.from); else G.closeSlate(); return null }
     if (a.sound) { G.audio.play(a.sound); return null }
     if (a.shake) { W.camera.kick(a.shake); return null }
@@ -114,10 +126,11 @@ export class Director {
   rotate(id, list) { const i = ((this.rotation[id] ?? -1) + 1) % list.length; this.rotation[id] = i; return list[i] }
   talk(id) { this.run([{ say: id }]) }
   /** Ambient lines above the speaker; never blocks. */
-  speak(x, o = {}) { if (o.replace) { this.barks = []; this.bark = null } this.barks.push(...this.resolve(x).map(l => ({ ...l, from: o.from }))) }
+  /** fresh: what was waiting to be said no longer matters, and the current line makes room soon. */
+  speak(x, o = {}) { if (o.fresh) { this.barks = []; if (this.bark) this.bark.dur = Math.min(this.bark.dur, Math.max(1.6, this.bark.t + 0.2)) } if (o.replace) { this.barks = []; this.bark = null } this.barks.push(...this.resolve(x).map(l => ({ ...l, from: o.from }))) }
   updateBarks(dt) {
     const ui = this.game.ui
-    if (ui.dialogue.active) { if (this.bark) { ui.bark(null); this.barks.unshift(this.bark.line); this.bark = null } this.world.speaking = ui.dialogue.who; return }
+    if (ui.dialogue.active) { if (this.bark) { ui.bark(null); if (this.bark.t < 0.8) this.barks.unshift(this.bark.line); this.bark = null } this.world.speaking = ui.dialogue.who; return }
     if (!this.bark && this.barks.length) { const line = this.barks.shift(); this.bark = { line, t: 0, dur: 1.5 + line.text.length * 0.055 }; ui.bark(line); if (line.mood) this.world.nib.mood = line.mood }
     if (this.bark) {
       const b = this.bark
@@ -150,35 +163,27 @@ export class Director {
   bypass(id) { if (this.solved.has(id)) return; this.finishPuzzle(this.puzzles().find(p => p.id === id)) }
   finishPuzzle(p) {
     this.solved.add(p.id)
-    this.fails = 0
+    this.speak([], { fresh: true })
+    this.hints.reset()
     this.game.audio.play('ok')
+    if (p.room && !(this.game.profile.rooms ??= []).includes(p.room)) this.game.profile.rooms.push(p.room)
     this.world.setFlag(`solved:${p.id}`)
     if (p.do) this.run(p.do)
     this.emit(`solved:${p.id}`)
+    this.game.mastery.check('solved', { id: p.id })
     this.game.save()
   }
-  setQuest(id) { const q = id && (this.level.quests?.[id] ?? { text: id }); this.quest = id; this.game.ui.quest(q) }
+  setQuest(id) { if (id === this.quest && this.game.ui.questEl.firstChild) return; const q = id && (this.level.quests?.[id] ?? { text: id }); this.quest = id; this.game.ui.quest(q) }
   get questText() { return this.quest ? this.level.quests?.[this.quest]?.text ?? this.quest : null }
 
-  // --- hints: [{id, when, who, tiers: [t1, t2, t3]}], first match wins; each request goes one tier deeper
-  hint() {
-    const h = (this.level.hints ?? []).find(x => test(x.when, this.world))
-    if (!h) { this.speak([{ who: 'nib', text: 'Nothing is stuck. Have a look around.' }], { replace: true }); return null }
-    const i = Math.min(this.hintAt[h.id] ?? 0, h.tiers.length - 1)
-    this.hintAt[h.id] = i + 1
-    const line = { who: h.who ?? 'nib', text: h.tiers[i], hint: i + 1, of: h.tiers.length }
-    this.speak([line], { replace: true })
-    return line
-  }
-  /** Called after each command. Repeated failure offers help without giving it. */
-  commandDone(r) {
+  hint() { return this.hints.ask() }
+  /** Called after each command. */
+  commandDone(r, met) {
     const name = r.command.trim().split(/\s+/)[1] ?? ''
-    if (!r.ok && !r.cancelled) this.fails++
-    else if (r.steps?.length) this.fails = 0
+    if (!r.cancelled) this.hints.command(r, met)
     this.emit(`${r.ok ? 'ok' : 'error'}:${name}`, r)
     this.emit('command', r)
     if (r.steps?.length) this.emit('applied', r)
-    if (this.fails === 4 && this.level.hints) { this.fails = 0; this.speak('sys.nib.offer_hint') }
   }
 }
 export { ENTITIES }

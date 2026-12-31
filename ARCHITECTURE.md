@@ -99,9 +99,12 @@ constraints, Cloud, Backend, state), `cli` (Workspace and commands), `index` (pu
 | `src/world/sockets.js`, `structures.js` | A socket shows the cloud object of one type at one site. A structure draws and collides one resource type |
 | `src/world/entities.js`, `art/props.js` | Registries of things with behaviour and of decor |
 | `src/world/director.js` | Triggers, scripts, dialogue lines, quests, puzzles, hints |
+| `src/world/hints.js` | When Nib offers a hint (90 s without progress, 3 equal errors, 3 applies, 3 falls) and which tier is said next |
+| `src/world/mastery.js`, `content/evidence.js`, `content/achievements.js` | What the player has shown they can do, from real commands and results; marks: met, used, ... per concept |
+| `src/ui/tutor.js` | One key at a time under the player's feet, until done once |
 | `src/world/compile.js` | GAME_DESIGN.md 6.2 chapter + layout -> native level |
 | `src/ui/*` | DOM overlays: slate, dialogue, menus, journal, touch buttons |
-| `src/save.js` | Versioned save (`SAVE_VERSION`, `MIGRATIONS`), memory fallback when storage is blocked |
+| `src/save.js` | Three journeys (`SLOTS`, `selectSlot`, `listSlots`), versioned save (`SAVE_VERSION`, `MIGRATIONS`), memory fallback when storage is blocked |
 
 After a command: print, ghosts or animated steps, then `finish()`: goals, triggers (`ok:` / `error:` / `command` / `applied`), Nib's general remark if nobody spoke, save.
 Socket collision exists only for real, assembled objects. Ghosts never collide.
@@ -113,9 +116,11 @@ Levels are data. Two formats give the same thing; register the result in `src/co
 - Collision follows `geometry.js` `collide` (tests/browser/design.spec.mjs compares both for all eight layouts, as found and solved).
 - Fields added to 6.2: `dialogue {id: [{who, text, mood}]}`, `lore {id: {title, text, record?}}`, `items {id: {title, text}}`, `fragments {id: {title, note}}` (code comes from the config), `pages {wsId: {label, readonly, locked, hidden}}`, `report {text, concepts}`, `slate {needs: flag, missing}`, `cinematics`, `intro`, `achievements`, `ends(g)` (condition of the finale).
 - `spots[id]` may also have `who` (npc), `flag` (use), `stay` (a gift that is not picked up). `bind[site]` may be a list when several types share a site.
-- `hints` names a dialogue entry `{puzzleId: [tier1, tier2, tier3]}`.
-- `look`: the theme is chosen by chapter id (or `look.theme`); `weather`, `darkness`, `sky.orb`, `sky.stars` and `props` are applied. `sky.top/bottom` and `terrain` are not: themes in `palettes.js` have more tones. `props` must exist in `art/props.js`.
-- Not covered: `toy` kinds other than `sail` (belts, trays, swapping shelves, buckets and spores come from the layout; echo levers and light-rails do not exist yet), gust timing, `puzzle.quest` (set quests with an action).
+- `hints` names a dialogue entry `{puzzleId: [tier1, tier2, tier3]}`, or is a list `[{id, when(ctx), tiers | dialogue id, concept, mark}]`: the first entry whose `when` holds is used; `mark` is the text in the page that gets a pencil dot at tier 3.
+- Reference: `chapters/ch01.js`. More fields: `start` (after `intro`), `finale`, `restart`, `forget` (flags cleared by "Restore this place"), `wear {coat, slate}`, `entities` (native), `toy.gust {on, off}` in seconds, `zones[].zoom / floor`, `posts[id].later` (first use does not open the slate), `pages[id].chips`, `puzzles[id].room`, `report.next`.
+- More acts: `bark keys card nib shake cinematic achievement checkpoint`, or a function (ctx, game). With the slate open, `say` becomes a remark at the top left and never takes the keyboard; news toasts wait until the slate is closed.
+- `look`: the theme is chosen by chapter id (or `look.theme`); then `weather`, `darkness`, `sky {top, bottom, horizon, ridges, orb, stars}`, `terrain`, `styles {solid index: style}` and `props` are applied. A prop may have `when` / `until` / `lit`: a flag or function. `props` must exist in `art/props.js`.
+- Not covered: `toy` kinds other than `sail` (belts, trays, swapping shelves, buckets and spores come from the layout; echo levers and light-rails do not exist yet), `puzzle.quest` (set quests with an action).
 
 **Native format** (reference: `chapters/sandbox.js`). Units are tiles; x, y of an entity is its foot, of a rectangle its top left.
 ```

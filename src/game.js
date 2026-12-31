@@ -9,11 +9,13 @@ import { LEVELS } from './content/chapters/index.js'
 import { ACHIEVEMENTS } from './content/achievements.js'
 import { CONCEPTS } from './content/concepts.js'
 import title from './content/chapters/title.js'
-import { emptyProfile, loadProfile, loadSettings, saveProfile, saveSettings } from './save.js'
+import { emptyProfile, eraseProfile, loadProfile, loadSettings, saveProfile, saveSettings, selectSlot } from './save.js'
 import { drawGirders, girderWidth } from './ui/logo.js'
 import { UI } from './ui/ui.js'
 import { compile } from './world/compile.js'
 import { Director } from './world/director.js'
+import { Mastery } from './world/mastery.js'
+import { union } from './world/sockets.js'
 import { World } from './world/world.js'
 
 const NO_CTL = { left: false, right: false, up: false, down: false, jump: false, jumpPressed: false }
@@ -37,6 +39,8 @@ export class Game {
     this.time = 0
     this.perf = { fps: 0, draw: 0, frames: 0, worst: 0 }
     this.ui = new UI(root, this)
+    this.mastery = new Mastery(this)
+    this.audio.onPlay = n => this.ui.heard(n)
     this.input.onPress = a => this.press(a)
     for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => this.audio.unlock(), { capture: true })
     addEventListener('resize', () => this.resize())
@@ -61,7 +65,7 @@ export class Game {
     else { w = 640; h = Math.min(640 / aspect, 1180) }
     const scale = Math.min(cssW / w, cssH / h)
     const full = clamp(scale * Math.min(devicePixelRatio || 1, 2), 0.5, 2.6)
-    const px = Math.max(Math.min(full, 1), full * (this.quality ?? 1))
+    const px = Math.max(Math.min(full, 0.75), full * (this.quality ?? 1))
     Object.assign(this.view, { w, h, scale, px, cssW: w * scale, cssH: h * scale })
     this.canvas.width = Math.round(w * px)
     this.canvas.height = Math.round(h * px)
@@ -105,7 +109,10 @@ export class Game {
     c.classList.toggle('plainfont', s.readableFont)
     c.classList.toggle('contrast', s.highContrast)
     c.classList.toggle('still', s.reducedMotion)
-    if (this.world) { this.world.camera.shake = s.shake && !s.reducedMotion ? 1 : 0; this.world.player.assist = s.assistJump }
+    c.classList.toggle('plain', this.lean === true)
+    this.input.toggles = { down: s.toggleCrouch, jump: s.toggleSail, look: s.toggleLook }
+    this.input.bind(s.keys)
+    if (this.world) { this.world.pace = s.unhurried ? 0.5 : 1; this.world.camera.shake = s.shake && !s.reducedMotion ? 1 : 0; this.world.player.assist = s.assistJump }
     if (!boot) saveSettings(s)
   }
 
@@ -126,6 +133,7 @@ export class Game {
   build(level, saved) {
     this.level = level
     this.last = null
+    this.mastery.files = undefined
     if (typeof level.config === 'object') chapters[level.id] = level.config
     this.session = openChapter(typeof level.config === 'string' ? level.config : level.id, saved?.session ?? null)
     this.activeWs = saved?.activeWs ?? Object.keys(this.session.ws)[0]
@@ -144,9 +152,11 @@ export class Game {
       if (c) { w.checkpoint = c; w.player.place(c.x, c.y); w.nib.place(c.x - 40, c.y - 60) }
     }
     w.gather()
-    this.stats = saved?.stats ?? { seconds: 0, plans: 0, applies: 0, falls: 0 }
+    this.stats = saved?.stats ?? { seconds: 0, plans: 0, applies: 0, falls: 0, hints: 0 }
     this.found = saved?.fragments ?? []
     this.applySettings(true)
+    w.dress()
+    w.camera.rest = w.zoneZoom()
     w.camera.snap(w.player)
     this.cameraFrame = null
     this.busy = false
@@ -170,17 +180,21 @@ export class Game {
     this.fade = 1
     this.fadeGoal = 0
     this.idle = 0
+    this.ui.tutor.hide()
     if (!snap) { if (!level.intro) this.ui.chapterCard(level); this.director.emit('start') } else this.director.emit('resume')
     this.save()
   }
-  newGame() { const keep = this.profile.achievements; this.profile = emptyProfile(); this.profile.achievements = keep; this.startLevel((this.levels.find(l => !l.hidden && l.number === 1) ?? this.levels[0]).id, { fresh: true }) }
+  /** Starts over in a slot; what was achieved there stays achieved. */
+  newGame(slot) { if (slot) { selectSlot(slot); this.profile = loadProfile() } const keep = this.profile.achievements; this.profile = emptyProfile(); this.profile.achievements = keep; this.startLevel((this.levels.find(l => !l.hidden && l.number === 1) ?? this.levels[0]).id, { fresh: true }) }
+  openSlot(n) { selectSlot(n); this.profile = loadProfile(); this.resume() }
+  eraseSlot(n) { eraseProfile(n); this.profile = loadProfile() }
   resume() { this.startLevel(this.profile.current ?? this.levels[0].id) }
   isUnlocked(l) { const i = this.levels.indexOf(l); return l.open || this.profile.unlocked.includes(l.id) || !!this.profile.chapters[l.id] || i === 0 || this.levels.slice(0, i).filter(q => q.number).every(q => this.profile.chapters[q.id]?.done) }
   toCheckpoint() { this.closeSlate(); this.onFall(true) }
   onFall(quiet) {
     if (!quiet) this.stats.falls++
     this.world.dropping = true
-    this.fadeTo(1, () => { this.world.respawn(); this.fadeTo(0); if (!quiet && this.stats.falls % 3 === 1) this.director?.speak('sys.nib.fall') ; this.director?.emit('fell') })
+    this.fadeTo(1, () => { this.world.respawn(); this.fadeTo(0); if (!quiet) { this.director?.hints.fell(this.world.checkpoint.id); if (this.stats.falls % 3 === 1) this.director?.speak('sys.nib.fall') } this.director?.emit('fell') })
   }
   fadeTo(v, then) { this.fadeGoal = v; this.fadeThen = then ?? null }
 
@@ -192,6 +206,38 @@ export class Game {
     saveProfile(this.profile)
   }
   touched() { this.dirty = 1.2; if (this.world.ghosts.length && !this.stale) { this.stale = true; this.world.stale = true; this.ui.planbar.classList.add('stale') } }
+
+  // --- putting things back (pause menu and slate). The story remembers; only the page or the place returns.
+  /** The files a page had when the chapter began. */
+  startFiles(id = this.activeWs) { return chapters[this.session.id].workspaces[id]?.files ?? {} }
+  restorePage() {
+    const { ws } = this
+    ws.abandon()
+    const start = this.startFiles()
+    for (const f of Object.keys(ws.files)) if (start[f] === undefined && f !== '.terraform.lock.hcl') ws.removeFile(f)
+    for (const [f, t] of Object.entries(start)) ws.setFile(f, t)
+    this.world.clearPlan(); this.ui.plan(null)
+    this.ui.slate.marks = {}; this.ui.slate.prompt(null); this.ui.slate.file = null
+    this.ui.slate.refresh(); this.ui.slate.aim()
+    this.ui.toast('The page is as you found it', 'slate')
+    this.save()
+  }
+  /** Reopens the chapter's world: objects, books and pages as found. Clothes, papers and fragments stay. */
+  restorePlace() {
+    const { level, director, world } = this
+    const keep = Object.fromEntries(Object.entries(world.flags).filter(([k]) => !k.startsWith('solved:') && !k.startsWith('passed:') && !(level.forget ?? []).includes(k)))
+    const snap = { session: null, flags: keep, taken: { ...world.taken }, seen: world.entities.filter(e => e.seen).map(e => e.id), checkpoint: null, stats: this.stats, fragments: this.found }
+    const story = { ...director.serialize(), solved: [], begun: [], quest: null }
+    this.closeSlate(true); this.ui.plan(null); this.ui.bark(null)
+    this.build(level, snap)
+    this.director = new Director(this, level, this.world, story)
+    this.ui.slate.reset()
+    this.ui.quest(null)
+    this.fade = 1; this.fadeGoal = 0
+    this.director.run(level.restart?.length ? level.restart : [])
+    this.ui.toast('The place is as you found it', 'quest')
+    this.save()
+  }
 
   // --- simulator
   get ws() { return this.session?.ws[this.activeWs] }
@@ -213,6 +259,7 @@ export class Game {
     this.audio.play('open')
     this.ui.hideCard()
     this.ui.slate.show()
+    this.mastery.record({}, { sub: 'page' })
     this.director.emit('slate')
   }
   slateReady() { const n = this.level.slate.needs; return !n || !!this.world.flags[n] }
@@ -224,6 +271,7 @@ export class Game {
     this.input.reset()
     this.world.art.pose = null
     this.slateFrom = null
+    if (!this.world.ghosts.length) this.planFocus = null
     if (!quiet) { this.audio.play('close'); this.director?.emit('slate-closed') }
     this.save()
   }
@@ -239,11 +287,16 @@ export class Game {
     this.world.stale = false
     this.ui.planbar.classList.remove('stale')
     const fresh = r.plan && r.ok && !r.steps
+    if (r.prompt?.kind === 'approve') this.asked = r.plan
     if (fresh) {
       const n = this.world.showPlan(r.plan)
       const { add, change, destroy } = r.plan.summary
       this.ui.plan(add || change || destroy ? r.plan.summary : null)
-      this.planFocus = n ? this.world.focusOf(this.world.ghosts) : null
+      this.planFocus = n ? this.sitesFrame(this.world.ghosts) : null
+      // Nib goes to look, unless something is about to leave.
+      const s = this.world.ghosts.at(-1)
+      this.world.nib.goal = !s || s.ghost.kind === 'delete' || s.ghost.kind === 'replace' ? null : { x: s.bounds().x - 26, y: s.bounds().y - 4 }
+      this.sent = !!this.world.nib.goal
       if (cmd === 'plan') { this.stats.plans++; this.profile.stats.plans++ }
     } else if (!r.prompt || !this.world.ghosts.length) { this.world.clearPlan(); this.ui.plan(null); this.planFocus = null }
     if (r.steps?.length) {
@@ -258,7 +311,7 @@ export class Game {
       slate.prompt(null)
       slate.el.classList.add('busy')
       const touched = this.world.sockets.filter(s => r.steps.some(st => s.matches(st.type, st.attrs)))
-      this.planFocus = this.world.focusOf(touched)
+      this.planFocus = this.sitesFrame(touched)
       this.world.playSteps(r.steps, () => { slate.print([...this.stepLines.splice(0), ...rest]); this.busy = false; slate.el.classList.remove('busy'); if (r.ok) this.audio.play('applied'); this.world.nib.flare = 1; this.finish(r) })
       return
     }
@@ -270,11 +323,25 @@ export class Game {
     if (r.prompt) { if (r.plan) this.react(r, cmd); return }
     this.finish(r)
   }
+  /** The part of the world that sites belong to: their own bounds with room for labels, and the view of the post that looks at them. */
+  sitesFrame(sockets) {
+    if (!sockets.length) return null
+    const posts = this.world.entities.filter(e => e.type === 'terminal' && e.frame).map(e => ({ x: e.frame[0] * TILE, y: e.frame[1] * TILE, w: e.frame[2] * TILE, h: e.frame[3] * TILE }))
+    return union(sockets.flatMap(s => {
+      const b = s.bounds()
+      const view = posts.filter(p => s.def.x >= p.x && s.def.x <= p.x + p.w && s.def.y >= p.y && s.def.y <= p.y + p.h).sort((a, c) => a.w * a.h - c.w * c.h)[0]
+      return [{ x: b.x - 40, y: b.y - 78, w: b.w + 80, h: b.h + 112 }, ...(view ? [view] : [])]
+    }))
+  }
   finish(r) {
     this.ui.slate.refresh()
-    this.last = { cmd: r.command, ok: r.ok, summaries: r.diagnostics.map(d => d.summary), plan: r.plan ?? null, steps: r.steps ?? null, cancelled: !!r.cancelled, chapter: this.level.id, ws: this.activeWs }
+    const at = r.diagnostics.find(d => d.file && d.line && this.ws.files[d.file] !== undefined)
+    if (r.cancelled) r.plan ??= this.asked
+    this.last = { cmd: r.command, ok: r.ok, where: at ? { file: at.file, line: at.line } : null, summaries: r.diagnostics.map(d => d.summary), plan: r.plan ?? null, steps: r.steps ?? null, cancelled: !!r.cancelled, chapter: this.level.id, ws: this.activeWs }
+    this.mastery.record(r)
+    const had = this.director.solved.size
     this.director.check()
-    this.director.commandDone(r)
+    this.director.commandDone(r, this.director.solved.size > had)
     this.react(r, r.command.trim().split(/\s+/)[1] ?? '')
     this.save()
   }
@@ -283,6 +350,10 @@ export class Game {
   react(r, cmd) {
     const d = this.director
     if (d.barks.length || d.bark || d.scripts.length) return
+    // At most one general remark every twenty seconds; anything red is always worth a word.
+    const red = r.plan?.actions.some(a => a.action === 'delete' || a.action === 'replace') && !r.steps
+    if (!red && r.ok && this.time - (this.remarked ?? -99) < 20) return
+    this.remarked = this.time
     const p = r.plan
     const say = id => d.speak(id)
     if (r.cancelled) return say('sys.nib.apply_no')
@@ -298,7 +369,7 @@ export class Game {
     if (acts.includes('delete')) return say('sys.nib.plan_destroy')
     if (acts.includes('update')) return say('sys.nib.plan_change')
     if (acts.includes('create')) return this.stats.plans % 2 ? say('sys.nib.plan_create') : null
-    return say('sys.nib.plan_none')
+    return cmd === 'plan' ? say('sys.nib.plan_none') : null
   }
 
   // --- things found
@@ -307,10 +378,16 @@ export class Game {
   fragments() { return this.found }
   items() { return Object.entries(this.level.items ?? {}).filter(([id, i]) => i.start || this.world.taken[id] || this.world.flags[`item:${id}`]).map(([id, i]) => ({ id, ...i })) }
   loreEntry(id) { for (const l of this.levels) if (l.lore?.[id]) return { id, ...l.lore[id] }; return null }
-  unlockLore(id, open) { const l = this.loreEntry(id); if (!l) throw new Error(`no lore "${id}"`); if (!this.profile.lore.includes(id)) { this.profile.lore.push(id); this.save() } if (open) this.ui.reader(l) }
-  unlockJournal(id) { if (this.profile.journal.includes(id)) return; this.profile.journal.push(id); this.ui.toast(CONCEPTS[id]?.title ?? id, 'journal', 'Journal') }
+  unlockLore(id, open) { const l = this.loreEntry(id); if (!l) throw new Error(`no lore "${id}"`); if (!this.profile.lore.includes(id)) { this.profile.lore.push(id); this.mastery.check('lore'); this.save() } if (open) this.ui.reader(l) }
+  /** Opens journal pages; several at once make one note. */
+  unlockJournal(ids) {
+    const fresh = [ids].flat().filter(id => CONCEPTS[id] && !this.profile.journal.includes(id))
+    if (!fresh.length) return
+    this.profile.journal.push(...fresh)
+    for (const id of fresh) this.ui.toast(CONCEPTS[id].title, 'journal', 'New in the journal')
+  }
   achieve(id) { if (this.profile.achievements.includes(id)) return; this.profile.achievements.push(id); const a = { ...ACHIEVEMENTS, ...this.level.achievements }[id]; this.audio.play('achievement'); this.ui.toast(a?.title ?? id, 'star', a?.text ?? 'Achievement'); this.save() }
-  hint() { if (this.mode === 'play' && !this.cinematic && !this.ui.dialogue.active) this.director.hint() }
+  hint() { if (this.mode !== 'play' || this.cinematic || this.ui.dialogue.active) return; const h = this.director.hint(); if (h?.hint) this.stats.hints = (this.stats.hints ?? 0) + 1; this.ui.tutor.done('hint') }
   completeChapter(o) {
     const l = this.level
     const first = !this.profile.chapters[l.id]?.done
@@ -319,13 +396,17 @@ export class Game {
     if (next && !this.profile.unlocked.includes(next.id)) this.profile.unlocked.push(next.id)
     const pick = this.world.entities.filter(e => e.type === 'pickup')
     const side = this.director.puzzles().filter(p => p.optional)
-    const stats = { ...this.stats, found: pick.filter(e => this.world.taken[e.id]).length, foundOf: pick.length, optional: side.filter(p => this.director.solved.has(p.id)).length, optionalOf: side.length }
-    if (next) this.profile.current = next.id
+    const papers = Object.keys(l.lore ?? {}).filter(id => id.startsWith('lore.'))
+    const room = side.find(p => p.room)
+    const stats = { ...this.stats, papers: papers.filter(id => this.profile.lore.includes(id)).length, papersOf: papers.length, room: room ? this.director.solved.has(room.id) : null, found: pick.filter(e => this.world.taken[e.id]).length, foundOf: pick.length, optional: side.filter(p => this.director.solved.has(p.id)).length, optionalOf: side.length }
+    if (next && !next.hidden) this.profile.current = next.id
+    this.profile.chapters[l.id].stats = stats
+    this.mastery.check('complete', { id: l.id })
     this.closeSlate(true)
     this.save()
     if (first) this.audio.play('achievement')
     const show = () => this.ui.report(l, stats, next?.hidden ? null : next)
-    if (typeof o === 'object' && o.cinematic) this.playCinematic(o.cinematic, show); else show()
+    if (o?.cinematic) this.playCinematic(o.cinematic, show); else show()
   }
 
   // --- cinematics
@@ -339,14 +420,14 @@ export class Game {
     this.showCaption()
   }
   showCaption() { const s = this.cinematic?.c.shots[this.cinematic.i]; this.ui.caption.hidden = !s?.caption; if (s?.caption) { this.ui.caption.textContent = s.caption; this.ui.caption.classList.remove('in'); void this.ui.caption.offsetWidth; this.ui.caption.classList.add('in') } }
-  skipCinematic() { const c = this.cinematic; if (!c) return; this.cinematic = null; this.ui.caption.hidden = true; this.ui.skipEl.hidden = true; this.fade = 1; this.fadeGoal = 0; if (c.c.mood) this.audio.setMood({ ...this.world.th.music, ...this.level.music }); if (this.mode === 'play' && this.level.intro === c.c.id) this.ui.chapterCard(this.level); c.done?.() }
+  skipCinematic() { const c = this.cinematic; if (!c) return; this.cinematic = null; this.ui.caption.hidden = true; this.ui.skipEl.hidden = true; this.fade = 1; this.fadeGoal = 0; if (c.c.mood) this.audio.setMood({ ...this.world.th.music, ...this.level.music }); c.done?.() }
   updateCinematic(dt) { const c = this.cinematic; c.t += dt; if (c.t >= c.c.shots[c.i].dur) { c.i++; c.t = 0; if (c.i >= c.c.shots.length) this.skipCinematic(); else this.showCaption() } }
 
   // --- input
   press(a) {
     if (a === 'mute') { this.settings.muted = !this.settings.muted; this.applySettings(); this.ui.toast(this.settings.muted ? 'Muted' : 'Sound on', 'hint'); return true }
     if (this.cinematic) { if (a === 'pause') this.skipCinematic(); else if (['confirm', 'jump', 'interact'].includes(a)) this.cinematic.t = this.cinematic.c.shots[this.cinematic.i].dur; return true }
-    if (this.ui.modal) { const top = this.ui.stack.at(-1).id; if (a === 'pause' || (a === 'journal' && top === 'journal') || (a === 'inventory' && top === 'bag')) this.ui.back(); return true }
+    if (this.ui.modal) { const top = this.ui.stack.at(-1).id; if (a === 'pause' || (a === 'journal' && top === 'journal') || (a === 'inventory' && top === 'bag') || (['interact', 'confirm'].includes(a) && top === 'reader')) this.ui.back(); return true }
     if (this.mode !== 'play') return true
     if (this.ui.dialogue.active) { if (['confirm', 'jump', 'interact'].includes(a) && !this.ui.dialogue.options) this.ui.dialogue.next(); else if (a === 'pause') this.ui.pause(); return true }
     if (this.ui.slate.open) { if (a === 'pause') this.closeSlate(); return true }
@@ -369,8 +450,19 @@ export class Game {
     this.perf.since ??= now
     if (now - this.perf.since > 1000) { this.perf.fps = Math.round(this.perf.frames * 1000 / (now - this.perf.since)); this.perf.frames = 0; this.perf.since = now; this.perf.worst = 0; this.adapt() }
   }
-  /** Lowers the drawing resolution (never below one pixel per unit) when a machine cannot keep up. */
-  adapt() { const slow = !document.hidden && this.perf.fps < 46; this.slow = slow ? (this.slow ?? 0) + 1 : 0; if (this.slow > 3 && this.view.px > 1.01) { this.quality = (this.quality ?? 1) * 0.8; this.slow = 0; this.resize() } }
+  /**
+   * Trades sharpness for speed, one step at a time, and takes it back when there is time to spare. `perf.draw` is time spent issuing
+   * drawing; `perf.fps` also sees the browser's own work. A step up that did not hold is not tried again for a while.
+   */
+  adapt() {
+    if (document.hidden) return
+    const steps = [1, 0.86, 0.72, 0.6, 0.5]
+    this.step ??= 0
+    this.calm = this.perf.fps >= 56 && this.perf.draw < 5 ? (this.calm ?? 0) + 1 : 0
+    this.slow = this.perf.fps < 50 ? (this.slow ?? 0) + 1 : 0
+    const go = n => { this.step = n; this.quality = steps[n]; this.lean = n >= 2; document.documentElement.classList.toggle('plain', this.lean); this.slow = this.calm = 0; this.resize() }
+    if (this.slow >= 2 && this.step < steps.length - 1) { if (this.rose && this.time - this.rose < 12) this.wait = Math.min(480, (this.wait ?? 15) * 4); go(this.step + 1) } else if (this.step && this.calm >= (this.wait ?? 15)) { this.rose = this.time; go(this.step - 1) }
+  }
   tick(dt) {
     this.update(dt)
     const a = performance.now()
@@ -403,9 +495,12 @@ export class Game {
     let pressed = !frozen && this.input.take('jump')
     if (!frozen && this.input.take('interact')) w.use()
     if (frozen) this.input.clear()
+    // Toggled actions let go by themselves: crouching ends with a jump or a ladder, sailing when the feet are back on the ground.
+    if (pressed || w.player.mode === 'climb') this.input.release('down')
+    if (this.input.toggles.jump && w.player.grounded && !pressed && !w.inGust) this.input.release('jump')
     while (this.acc >= STEP) {
       const i = this.input
-      const ctl = frozen ? NO_CTL : { left: i.held('left'), right: i.held('right'), up: i.held('up'), down: i.held('down'), jump: i.held('jump'), jumpPressed: pressed }
+      const ctl = frozen ? NO_CTL : { left: i.held('left'), right: i.held('right'), up: i.held('up'), down: w.player.grounded ? i.held('down') : i.raw('down'), jump: i.held('jump'), jumpPressed: pressed }
       w.step(STEP, ctl)
       pressed = false
       this.acc -= STEP
@@ -421,10 +516,12 @@ export class Game {
     const cam = this.world.camera
     const open = this.ui.slate.open && this.mode === 'play'
     cam.cover = open ? this.ui.slate.el.offsetHeight / Math.max(1, this.view.cssH) : 0
-    const near = f => (f ? { ...f, x: f.x - 40, y: f.y - 30, w: f.w + 80, h: f.h + 60 } : null)
+    if (!open && this.sent) { this.world.nib.goal = null; this.sent = false }
     const P = this.world.player
-    const fallback = () => { const f = this.slateFrom?.frame ?? this.wsInfo().frame; if (f) return { x: f[0] * TILE, y: f[1] * TILE, w: f[2] * TILE, h: f[3] * TILE }; return { x: P.cx - 260, y: P.feet - 170, w: 520, h: 210, maxZoom: 1.1 } }
-    cam.frame = this.cameraFrame ?? (this.mode === 'title' ? { x: 24.4 * TILE, y: 6.1 * TILE, w: 25 * TILE, h: 13 * TILE, minZoom: 0.2, maxZoom: 2 } : open ? near(this.planFocus) ?? fallback() : this.zoneFrame())
+    const nearest = () => { let best = null; for (const e of this.world.entities) if (e.type === 'terminal' && e.frame && (!e.ws || e.ws === this.activeWs)) { const f = e.frame; const d = Math.max(f[0] * TILE - P.cx, P.cx - (f[0] + f[2]) * TILE, 0) + Math.abs(P.feet - (f[1] + f[3] / 2) * TILE) * 0.2; if (!best || d < best.d) best = { d, f } } return best?.f }
+    const fallback = () => { const f = this.slateFrom?.frame ?? nearest() ?? this.wsInfo().frame; if (f) return { x: f[0] * TILE, y: f[1] * TILE, w: f[2] * TILE, h: f[3] * TILE }; return { x: P.cx - 260, y: P.feet - 170, w: 520, h: 210, maxZoom: 1.1 } }
+    cam.frame = this.cameraFrame ?? (this.mode === 'title' ? { x: 24.4 * TILE, y: 6.1 * TILE, w: 25 * TILE, h: 13 * TILE, minZoom: 0.2, maxZoom: 2 } : open ? this.planFocus ?? fallback() : this.zoneFrame())
+    cam.rest = this.world.zoneZoom()
     cam.update(dt, P)
   }
   zoneFrame() { const z = this.world.entities.find(e => e.type === 'zone' && e.on && e.camera); return z ? { x: z.camera[0] * TILE, y: z.camera[1] * TILE, w: z.camera[2] * TILE, h: z.camera[3] * TILE, minZoom: 0.6, maxZoom: 1.3 } : null }
@@ -490,7 +587,7 @@ export class Game {
   state() {
     const w = this.world
     const d = this.director
-    return { scene: this.cinematic ? 'cinematic' : this.mode, chapter: this.level.id, ...w.summary(), flags: { ...w.flags }, taken: { ...w.taken }, quest: d?.quest ?? null, questText: d?.questText ?? null, solved: [...(d?.solved ?? [])], inventory: this.found.map(f => f.id), journal: [...this.profile.journal], lore: [...this.profile.lore], dialogue: this.ui.dialogue.lines ? { who: this.ui.dialogue.lines[this.ui.dialogue.i]?.who, text: this.ui.dialogue.full, i: this.ui.dialogue.i, of: this.ui.dialogue.lines.length } : null, bark: d?.bark?.line.text ?? null, measure: w.ruler ? w.ruler.tiles : null, prompt: w.nearest ? w.promptText : null, slate: { open: this.ui.slate.open, file: this.ui.slate.file, awaiting: this.ui.slate.awaiting?.kind ?? null, busy: this.busy }, menu: this.ui.stack.map(s => s.id), camera: { x: Math.round(w.camera.x), y: Math.round(w.camera.y), zoom: Number(w.camera.zoom.toFixed(3)) }, stats: { ...this.stats }, fade: this.fade, fps: this.perf.fps, draw: Number(this.perf.draw.toFixed(2)), activeWs: this.activeWs, level: { w: w.size.w, h: w.size.h } }
+    return { scene: this.cinematic ? 'cinematic' : this.mode, chapter: this.level.id, ...w.summary(), flags: { ...w.flags }, taken: { ...w.taken }, quest: d?.quest ?? null, questText: d?.questText ?? null, hintReady: d?.hints.ready ?? false, keys: this.ui.tutor.id, wear: { coat: w.art.coat, slate: w.art.slate }, mastery: { ...this.profile.mastery }, achievements: [...this.profile.achievements], solved: [...(d?.solved ?? [])], inventory: this.found.map(f => f.id), journal: [...this.profile.journal], lore: [...this.profile.lore], dialogue: this.ui.dialogue.lines ? { who: this.ui.dialogue.lines[this.ui.dialogue.i]?.who, text: this.ui.dialogue.full, i: this.ui.dialogue.i, of: this.ui.dialogue.lines.length } : null, bark: d?.bark?.line.text ?? null, measure: w.ruler ? w.ruler.tiles : null, prompt: w.nearest ? w.promptText : null, slate: { open: this.ui.slate.open, file: this.ui.slate.file, awaiting: this.ui.slate.awaiting?.kind ?? null, busy: this.busy }, menu: this.ui.stack.map(s => s.id), camera: { x: Math.round(w.camera.x), y: Math.round(w.camera.y), zoom: Number(w.camera.zoom.toFixed(3)), w: this.view.w, h: this.view.h, free: this.view.h * (1 - w.camera.cover) }, stats: { ...this.stats }, fade: this.fade, fps: this.perf.fps, draw: Number(this.perf.draw.toFixed(2)), activeWs: this.activeWs, level: { w: w.size.w, h: w.size.h } }
   }
 }
 export { damp }

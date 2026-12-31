@@ -6,7 +6,7 @@ const MOODS = { // lid: how closed the eye is, pupil size, brow tilt
   sad: { lid: 0.46, pupil: 0.95, tilt: 0.34 }, cross: { lid: 0.34, pupil: 0.85, tilt: -0.4 }, sleep: { lid: 0.96, pupil: 1, tilt: 0 }, wonder: { lid: 0, pupil: 1.4, tilt: 0 },
 }
 export class Nib {
-  constructor() { this.x = 0; this.y = 0; this.vx = 0; this.vy = 0; this.t = 0; this.mood = 'calm'; this.m = { ...MOODS.calm, smile: 0 }; this.blink = 3; this.look = { x: 1, y: 0 }; this.goal = null; this.talk = 0; this.visible = true; this.flare = 0; this.spin = 0 }
+  constructor() { this.x = 0; this.y = 0; this.vx = 0; this.vy = 0; this.t = 0; this.mood = 'calm'; this.m = { ...MOODS.calm, smile: 0 }; this.blink = 3; this.look = { x: 1, y: 0 }; this.goal = null; this.talk = 0; this.visible = true; this.flare = 0; this.spin = 0; this.offer = 0; this.offering = false }
   place(x, y) { this.x = x; this.y = y; this.vx = this.vy = 0 }
   /** Follows a point behind the player's shoulder, or `goal` when set. */
   update(dt, p, lookAt) {
@@ -34,6 +34,7 @@ export class Nib {
     this.look.y = damp(this.look.y, ly / ld, 7, dt)
     this.blink -= dt
     if (this.blink < -0.14) this.blink = 1.6 + Math.random() * 4.5
+    this.offer = damp(this.offer, this.offering ? 1 : 0, 3, dt)
     this.talk = Math.max(0, this.talk - dt * 5)
     this.flare = Math.max(0, this.flare - dt * 1.3)
   }
@@ -92,6 +93,12 @@ export class Nib {
     g.restore()
     g.save(); g.globalCompositeOperation = 'lighter'
     glow(g, x + ex * s, y + ey * s, lerp(16, 22, this.talk) * s, '#ffb347', 0.34 * lit)
+    // Has something to say, if asked: the knob on the lid lights up and a ring opens from it.
+    if (this.offer > 0.02) {
+      const q = (this.t * 0.55) % 1
+      glow(g, x, y - 13 * s, (15 + 4 * Math.sin(this.t * 5)) * s, '#aef3ff', this.offer)
+      g.globalAlpha = this.offer * (1 - q) * 0.9; g.strokeStyle = '#aef3ff'; g.lineWidth = 1.4; g.beginPath(); g.arc(x, y - 13 * s, (4 + q * 17) * s, 0, TAU); g.stroke(); g.globalAlpha = 1
+    }
     g.restore()
   }
 }

@@ -21,6 +21,16 @@ export function edgesOf(solids) {
   return out
 }
 
+/** Lays a floor over the ground inside a room: no ash drifts and no weeds indoors. */
+export function layFloor(edges, room, floor) {
+  return edges.flatMap(e => {
+    const x0 = Math.max(e.x0, room.x)
+    const x1 = Math.min(e.x1, room.x + room.w)
+    if (e.side !== 'top' || x1 <= x0 || e.y <= room.y || e.y > room.y + room.h) return [e]
+    return [[e.x0, x0], [x0, x1, floor], [x1, e.x1]].filter(([a, b]) => b > a).map(([a, b, f]) => ({ ...e, x0: a, x1: b, floor: f }))
+  })
+}
+
 const rough = { rock: 5, moss: 5, mine: 6, frost: 1.5, masonry: 0, plate: 0, ashlar: 0, wood: 0 }
 const wob = fractal('wobble', { base: 64, octaves: 3 })
 const jag = (v, amp) => (wob(((v / 2400) % 1 + 1) % 1) - 0.5) * 2 * amp
@@ -161,10 +171,11 @@ export function paintTerrain(g, area, solids, edges, th) {
   const hit = solids.filter(s => !s.hidden && s.x < big.x + big.w && s.x + s.w > big.x && s.y < big.y + big.h && s.y + s.h > big.y)
   if (!hit.length) return
   const p = th.ground
+  const woodPal = p => ({ ...p, base: th.wood, top: mix(th.wood, th.pale, 0.35), deep: mix(th.wood, '#000000', 0.6), line: mix(th.wood, '#000000', 0.6) })
   const byStyle = new Map()
   for (const s of hit) { const k = s.style ?? th.style; byStyle.set(k, [...(byStyle.get(k) ?? []), s]) }
   for (const [style, list] of byStyle) {
-    const pal = style === 'wood' ? { ...p, base: th.wood, top: mix(th.wood, th.pale, 0.35), deep: mix(th.wood, '#000000', 0.6), line: mix(th.wood, '#000000', 0.6) } : p
+    const pal = style === 'wood' ? woodPal(p) : p
     const amp = rough[style] ?? 0
     g.save()
     g.beginPath()
@@ -191,7 +202,7 @@ export function paintTerrain(g, area, solids, edges, th) {
       if (e.side === 'bottom') { g.fillStyle = linear(g, 0, e.y - 22, 0, e.y, ['rgba(0,0,0,0)', 'rgba(0,0,0,.5)']); g.fillRect(e.x0, e.y - 22, e.x1 - e.x0, 30) }
     }
     g.restore()
-    for (const e of edges) if (e.side === 'top' && list.includes(e.solid)) (TOP[style] ?? TOP.rock)(g, e, pal, rng(`${e.x0},${e.y}`))
+    for (const e of edges) if (e.side === 'top' && list.includes(e.solid)) (TOP[e.floor ?? style] ?? TOP.rock)(g, e, e.floor === 'wood' ? woodPal(p) : pal, rng(`${e.x0},${e.y}`))
     if (amp) for (const e of edges) { // roots and drips under overhangs
       if (e.side !== 'bottom' || !list.includes(e.solid)) continue
       const r = rng(`b${e.x0},${e.y}`)

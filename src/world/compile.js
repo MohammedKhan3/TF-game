@@ -3,11 +3,14 @@
 import { chapters } from '../content/configs/index.js'
 import { BOUNCE, at, floatOpen, pumped, surface } from '../content/configs/geometry.js'
 import { deckOf } from '../content/provider.js'
+import { THEMES } from '../content/palettes.js'
+import { mix } from '../engine/util.js'
 import { PROPS } from './art/props.js'
 
 const T = 32
 const TYPES = { bridge: 'reach_bridge', lamp: 'reach_lamp', cistern: 'reach_cistern', stair: 'reach_stair', lift: 'reach_lift', tower: 'reach_tower', weir: 'reach_weir', scaffold: 'reach_scaffold', main: 'reach_main', pump: 'reach_pump', gate: 'reach_gate', settlement: 'reach_settlement', mast: 'signal_mast', relay: 'signal_relay' }
 const THEME = { ch01: 'outpost', ch02: 'forest', ch03: 'vault', ch04: 'factory', ch05: 'library', ch06: 'mines', ch07: 'citadel', ch08: 'core' }
+const TERRAIN = ['rock', 'moss', 'mine', 'frost', 'masonry', 'plate', 'ashlar', 'wood']
 const NOTE = { C: 65.41, 'C♯': 69.3, D: 73.42, 'E♭': 77.78, E: 82.41, F: 87.31, 'F♯': 92.5, G: 98, A: 110, B: 123.47 }
 const BED = { wind: { wind: 1 }, masts: { hum: 1, wind: 0.4 }, pipes: { drip: 0.6, hum: 0.5 }, belts: { pulse: 0.6, hum: 0.8 }, room: { hum: 0.15 }, drips: { drip: 1, hum: 0.8 } }
 const list = x => (x === undefined ? [] : x)
@@ -28,12 +31,17 @@ export function compile(ch, L) {
 
   // --- scripts
   const ACT = {
-    say: id => ({ say: need(says, id, 'dialogue') }), lore: id => ({ lore: need(ch.lore ?? {}, id, 'lore') }), flag: f => ({ flag: f }), quest: t => ({ quest: t || null }),
+    say: id => ({ say: need(says, id, 'dialogue') }), bark: id => ({ bark: need(says, id, 'dialogue') }), keys: k => ({ keys: k }), card: () => ({ card: true }), nib: o => ({ nib: o }), shake: n => ({ shake: n }), cinematic: id => ({ cinematic: id }), achievement: id => ({ achievement: id }), checkpoint: id => ({ checkpoint: spot(id) }), lore: id => ({ lore: need(ch.lore ?? {}, id, 'lore') }), flag: f => ({ flag: f }), quest: t => ({ quest: t || null }),
     give: id => (id.startsWith('fragment.') ? { give: fragment(id) } : { flag: `item:${need(ch.items ?? {}, id, 'item')}` }),
     event: id => ({ event: need(def.events ?? {}, id, 'event') }), sfx: n => ({ sound: n }), mood: m => ({ nib: { mood: m } }), look: id => ({ nib: { look: spot(id) } }),
     frame: (r, s = 2) => ({ camera: rect(r), time: s }), wait: s => ({ wait: s, blocks: true }), pose: p => ({ pose: p }), page: w => ({ slate: need(def.workspaces, w, 'page') }), end: () => ({ complete: true }),
   }
-  const acts = a => list(a).map(([k, ...v]) => { if (!ACT[k]) fail(`unknown action "${k}"`); return ACT[k](...v) })
+  const acts = a => list(a).map(q => {
+    if (typeof q === 'function') return q
+    const [k, ...v] = q
+    if (!ACT[k]) fail(`unknown action "${k}"`)
+    return ACT[k](...v)
+  })
 
   // --- things standing at sites
   const sockets = Object.entries(ch.bind ?? {}).flatMap(([id, b]) => [].concat(b).map(({ entity, ...o }) => {
@@ -91,33 +99,37 @@ export function compile(ch, L) {
       if (post) need(def.workspaces, post.ws, 'page')
       const page = post?.ws ?? Object.keys(def.workspaces)[0]
       const open = a => [...a.filter(q => !q.slate), { slate: page, from: id }]
-      add('terminal', id, { ...o, ws: page, frame: post?.frame, scripted: true, do: [{ if: `spot:${id}`, then: open(again), else: [{ flag: `spot:${id}` }, ...open(first)] }] })
+      add('terminal', id, { ...o, ws: page, frame: post?.frame, scripted: true, do: [{ if: `spot:${id}`, then: open(again), else: [{ flag: `spot:${id}` }, ...(post?.later ? first.filter(q => !q.slate) : open(first))] }] })
     }
     else if (kind === 'gift' && !d.stay) add('pickup', id, { ...o, fragment: ref?.startsWith('fragment.') ? fragment(ref) : undefined, do: first.filter(a => !a.give) })
     else if (kind === 'npc') add('npc', id, { ...o, who: d.who ?? id.replace(/\d+$/, ''), do: script })
     else if (kind === 'use') add('lever', id, { ...o, flag: d.flag ?? `used:${id}`, do: first })
     else add('inspect', id, { ...o, do: script })
   }
-  for (const z of ch.zones ?? []) add('zone', z.id, { ...rect(z.rect), name: z.name, darkness: z.darkness, camera: z.camera })
+  // Anything else in the native format (ARCHITECTURE.md).
+  E.push(...(ch.entities ?? []))
+  for (const z of ch.zones ?? []) add('zone', z.id, { ...rect(z.rect), name: z.name, darkness: z.darkness, camera: z.camera, zoom: z.zoom, floor: z.floor, indoor: z.ambience === 'indoor' })
 
   // --- what happens
   const triggers = []
+  if (ch.intro || ch.start) triggers.push({ id: 'start', on: 'start', do: [...(ch.intro ? [{ cinematic: ch.intro }] : []), ...acts(ch.start)] })
   for (const t of ch.triggers ?? []) { add('zone', `t:${t.id}`, rect(t.rect)); triggers.push({ id: t.id, on: `enter:t:${t.id}`, if: when(t.when), once: t.once !== false, do: acts(t.do) }) }
   for (const p of new Set(list(L.lateLadders).map(l => l[3]))) triggers.push({ id: `place-${p}`, on: `enter:place-${p}`, do: [{ flag: `passed:${p}` }] })
-  const EVENT = { command: 'command', applied: 'applied', goal: 'solved:*', fall: 'fell', idle: 'idle' }
+  const EVENT = { slate: 'slate', closed: 'slate-closed', command: 'command', applied: 'applied', goal: 'solved:*', fall: 'fell', idle: 'idle' }
   ;(ch.on ?? []).forEach((o, i) => triggers.push({ id: `on-${i}`, on: EVENT[o.event] ?? fail(`unknown event "${o.event}"`), if: when(o.when), once: !!o.once, group: 'on', do: acts(o.do) }))
   const goals = def.puzzles.map(p => p.id)
   const puzzles = []
   for (const [id, p] of Object.entries(ch.puzzles ?? {})) {
     if (!goals.includes(id)) fail(`unknown puzzle "${id}"`)
     if (p.zone && !(ch.zones ?? []).some(z => z.id === p.zone)) fail(`unknown zone "${p.zone}"`)
-    puzzles.push({ id, do: acts(p.solved) })
+    puzzles.push({ id, room: p.room, do: acts(p.solved) })
     if (p.bypass) { add('zone', `past:${id}`, rect(p.bypass)); triggers.push({ id: `past-${id}`, on: `enter:past:${id}`, do: [{ bypass: id }] }) }
   }
   const end = Object.entries(L.spots).find(([, s]) => s[0] === 'end')?.[0]
   if (end) triggers.push({ id: 'finale', on: `enter:${end}`, if: when(ch.ends), do: ch.finale ? acts(ch.finale) : [{ complete: true }] })
   // Hints: dialogue "hint.chN" is {puzzle: [tier1, tier2, tier3]} or one list of tiers for the chapter.
-  const hints = Object.entries(ch.puzzles ?? {}).flatMap(([id, p]) => {
+  // A chapter that needs hints by situation gives `hints` instead: [{id, when(g), tiers: dialogue id of a list, concept, mark}].
+  const hints = ch.hints ? ch.hints.map(h => ({ ...h, when: when(h.when), tiers: Array.isArray(h.tiers) ? h.tiers : says[need(says, h.tiers, 'dialogue')] })) : Object.entries(ch.puzzles ?? {}).flatMap(([id, p]) => {
     const h = says[p.hints]
     const tiers = Array.isArray(h) ? h : h?.[id]
     if (!tiers) return []
@@ -133,17 +145,22 @@ export function compile(ch, L) {
   if (k.darkness !== undefined) theme.darkness = k.darkness
   if (k.sky?.orb) theme.orb = { halo: 260, ...k.sky.orb }
   if (k.sky?.stars !== undefined) theme.stars = k.sky.stars
+  // Sky: two colours, and the glow on the horizon if it should differ from the theme's. `ridges` names the silhouettes.
+  if (k.sky?.top) { const [t, b] = [k.sky.top, k.sky.bottom ?? THEMES[base].sky[2]]; theme.sky = [t, mix(t, b, 0.3), mix(t, b, 0.72), mix(b, k.sky.horizon ?? THEMES[base].sky[4], 0.4), k.sky.horizon ?? THEMES[base].sky[4]] }
+  if (k.sky?.ridges) theme.feature = { terraces: 'pylons' }[k.sky.ridges] ?? k.sky.ridges
+  if (k.terrain) theme.style = TERRAIN.includes(k.terrain) ? k.terrain : fail(`unknown terrain "${k.terrain}"`)
   for (const [p] of k.props ?? []) if (!PROPS[p]) fail(`unknown prop "${p}"`)
   const m = ch.music
-  const gust = ch.toy?.kind === 'sail' ? { sail: true, needs: ch.toy.needs } : { sail: true }
+  const gust = ch.toy?.kind === 'sail' ? { sail: true, needs: ch.toy.needs, gust: ch.toy.gust } : { sail: true }
   return {
     id: ch.id, number: ch.number ?? Number(ch.id.replace(/\D/g, '')), title: ch.title, subtitle: ch.subtitle, kicker: ch.year ? `Year ${ch.year}` : undefined, palette: k.palette?.slice(0, 3), open: ch.open, hidden: ch.hidden,
     config: ch.config, theme, size: { w: L.w, h: L.h }, spawn: { x: L.spawn[0] + 0.5, y: L.spawn[1] },
     workspaces: Object.fromEntries(Object.keys(def.workspaces).map(id => [id, { label: id, frame: Object.values(ch.posts ?? {}).find(p => p.ws === id)?.frame, ...ch.pages?.[id] }])),
-    solids: L.solids, oneWays: L.ledges, ladders: L.ladders, winds: list(L.winds).map(([x, y, w, h]) => ({ x, y, w, h, vy: -2600, ...gust })),
+    // `look.styles`: {index in layout.solids: terrain style}
+    solids: L.solids.map((q, i) => (k.styles?.[i] ? [...q, { style: k.styles[i] }] : q)), wear: ch.wear, restart: acts(ch.restart), forget: ch.forget, oneWays: L.ledges, ladders: L.ladders, winds: list(L.winds).map(([x, y, w, h]) => ({ x, y, w, h, vy: -2600, ...gust })),
     moss: list(L.plates).map(([x, y, w, id, hook]) => [x, y, w, 1, { ledge: true, site: id, hook: hook ?? site(id) }]),
     decor: (k.props ?? []).map(([p, x, y, o]) => [p, x, y, o]), sockets, entities: E, triggers, puzzles, hints,
-    dialogue: says, lore: ch.lore, items: ch.items, quests: ch.quests, achievements: ch.achievements, cinematics: ch.cinematics, intro: ch.intro, slate: ch.slate, report: ch.report,
+    dialogue: says, lore: ch.lore, items: ch.items, quests: ch.quests, achievements: ch.achievements, cinematics: ch.cinematics, intro: ch.intro, slate: ch.slate && { ...ch.slate, missing: typeof ch.slate.missing === 'string' ? need(says, ch.slate.missing, 'dialogue') : ch.slate.missing }, report: ch.report,
     fragments: ch.fragments, music: m && { scale: m.mode, tempo: m.bpm, root: NOTE[m.root] ?? 110, ...BED[m.bed] },
   }
 }

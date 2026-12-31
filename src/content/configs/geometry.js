@@ -48,7 +48,8 @@ const T = 32
 const box = (x, y, w, h, extra = {}) => ({ x: x * T, y: y * T, w: w * T, h: h * T, ...extra })
 /** px/s that lifts the player n tiles (GRAVITY in engine/physics.js). */
 export const bounceSpeed = (tiles, gravity) => Math.sqrt(2 * gravity * tiles * T)
-export const plateLit = (x, y, hook, brightness) => Math.hypot(x + 0.5 - hook[0], y + 0.5 - hook[1]) <= brightness
+/** Is the plate tile at (x, y) within the light of the lamp at `hook`? Without a lamp (brightness 0) nothing is lit, not even the hook's own tile. */
+export const plateLit = (x, y, hook, brightness) => brightness > 0 && Math.hypot(x + 0.5 - hook[0], y + 0.5 - hook[1]) <= brightness
 /** Is a shutter open? levels: basin -> surface or null. */
 export const floatOpen = ([, , , , basins, lo, hi], levels) => basins.every(b => levels[b] !== null && levels[b] === levels[basins[0]]) && levels[basins[0]] >= lo && levels[basins[0]] <= hi
 export const pumped = (cloud, shaft) => {

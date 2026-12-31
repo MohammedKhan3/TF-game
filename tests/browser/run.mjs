@@ -65,7 +65,7 @@ for (const file of (await readdir(here)).filter(f => f.endsWith('.spec.mjs')).so
     const t0 = Date.now()
     let timer
     try {
-      await Promise.race([fn(helpers(page)), new Promise((_, no) => { timer = setTimeout(() => no(new Error(`test took longer than ${LIMIT / 1000} s`)), LIMIT) })])
+      await Promise.race([fn(helpers(page)), new Promise((_, no) => { timer = setTimeout(() => no(new Error(`test took longer than ${(opts.limit ?? LIMIT) / 1000} s`)), opts.limit ?? LIMIT) })])
       if (problems.length) throw new Error(problems.join('\n'))
       pass++
       console.log(`ok   ${title} (${Date.now() - t0} ms)`)

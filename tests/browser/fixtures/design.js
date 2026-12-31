@@ -63,9 +63,7 @@ export function parity(id, done) {
   const lift = s => Object.entries(L.sockets).some(([site, q]) => at(cloud, 'reach_lift', site) && q.at[0] * 32 === s.x)
   const missing = []
   for (const s of want.solids) {
-    // `collide` calls the plate tile that holds the hook lit even without a lamp (distance 0 <= brightness 0).
-    const dark = (L.plates ?? []).some(([px, py, n, site, hook]) => { const k = hook ?? L.sockets[site].at; return !at(cloud, 'reach_lamp', site) && py * 32 === s.y && s.w === 32 && Math.hypot(s.x / 32 + 0.5 - k[0], py + 0.5 - k[1]) === 0 })
-    if (dark || s.hurts || s.cold || mover(s) || swap(s) || lift(s)) continue
+    if (s.hurts || s.cold || mover(s) || swap(s) || lift(s)) continue
     const x = s.x + s.w / 2
     const near = w.solids({ x: x - 1, y: s.y - 2, w: 2, h: 6 }).filter(q => x > q.x && x < q.x + q.w)
     if (!near.some(q => Math.abs(q.y - s.y) < 3 && q.x <= s.x + 3 && q.x + q.w >= s.x + s.w - 3)) missing.push(['solid', s.x / 32, s.y / 32, s.w / 32, s.h / 32])
