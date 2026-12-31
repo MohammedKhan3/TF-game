@@ -1,0 +1,441 @@
+// The level at run time: geometry, player, companion, sockets and entities, plus the full draw pipeline.
+import { Bursts, Weather } from '../engine/particles.js'
+import { Camera } from '../engine/camera.js'
+import { Lighting } from '../engine/lighting.js'
+import { Player, SolidIndex, STEP } from '../engine/physics.js'
+import { TILE, alpha, clamp, damp, glow, inside, linear, makeCanvas, mix, overlap, rng, shade } from '../engine/util.js'
+import { plateLit } from '../content/configs/geometry.js'
+import { theme } from '../content/palettes.js'
+import { Backdrop } from './art/sky.js'
+import { Caretaker, slateGlow } from './art/caretaker.js'
+import { Nib } from './art/nib.js'
+import { PROPS } from './art/props.js'
+import { edgesOf, paintLadder, paintOneWay, paintTerrain } from './art/terrain.js'
+import { ENTITIES, entityRect, test } from './entities.js'
+import { readRing, Socket, union } from './sockets.js'
+
+const CHUNK = 512
+const EMPTY = []
+const px = v => v * TILE
+/** Normalises level geometry written in tiles: arrays [x, y, w, h, opts] or objects. */
+const box = a => { const o = Array.isArray(a) ? { x: a[0], y: a[1], w: a[2], h: a[3], ...a[4] } : { ...a }; for (const k of ['x', 'y', 'w', 'h']) o[k] = px(o[k] ?? 1); return o }
+/** A plate names its lamp and hook: same rule as geometry.js `plateLit`. */
+const lampAt = (w, m) => { const s = w.sockets.find(q => q.type === 'reach_lamp' && q.site === m.site); return !!s?.solid && plateLit(m.x / TILE, m.y / TILE, m.hook, s.real.shape.radius) }
+const TILE_KEYS = ['x', 'y', 'w', 'h', 'x2', 'y2', 'len', 'r', 's', 'sag', 'pipe', 'datum']
+
+export class World {
+  /** hooks: {sound, emit, run, talk, openSlate, collect, setCheckpoint, onFall, ctx} supplied by the game. */
+  constructor(level, session, hooks, opts = {}) {
+    this.level = level
+    this.session = session
+    this.hooks = hooks
+    this.opts = opts
+    this.th = theme(level.theme ?? 'outpost')
+    this.t = 0
+    this.flags = {}
+    this.taken = {}
+    this.size = { w: px(level.size.w), h: px(level.size.h) }
+    this.bounds = { x: 0, y: 0, ...this.size }
+    this.camera = new Camera()
+    this.camera.bounds = this.bounds
+    this.backdrop = new Backdrop(this.th, level.id)
+    this.weather = this.th.weather ? new Weather(this.th.weather, level.weather) : null
+    this.bursts = new Bursts()
+    this.lighting = new Lighting()
+    this.art = new Caretaker()
+    this.nib = new Nib()
+    this.wind = 0
+    this.nearest = null
+    this.speaking = null
+    this.reads = []
+    this.queue = null
+    this.fade = 0
+    this.lookAt = null
+
+    this.solidList = (level.solids ?? []).map(box)
+    // Side walls keep the player inside; they are not painted.
+    this.solidList.push({ x: -64, y: -2000, w: 64, h: this.size.h + 2600, hidden: true }, { x: this.size.w, y: -2000, w: 64, h: this.size.h + 2600, hidden: true })
+    this.oneWays = (level.oneWays ?? []).map(a => ({ ...box(Array.isArray(a) ? [a[0], a[1], a[2], 0.25, a[3]] : { h: 0.25, ...a }), oneWay: true, surface: a.surface ?? (this.th.surface === 'metal' ? 'metal' : 'wood') }))
+    this.fixedLadders = (level.ladders ?? []).map(a => box(Array.isArray(a) ? [a[0], a[1], 1, a[2], a[3]] : { w: 1, ...a }))
+    this.index = new SolidIndex()
+    for (const s of [...this.solidList, ...this.oneWays]) this.index.add(s)
+    this.edges = edgesOf(this.solidList.filter(s => !s.hidden))
+    this.waterZones = (level.waters ?? []).map(box)
+    this.windZones = (level.winds ?? []).map(a => ({ ...box(a), vx: a.vx ?? a[4]?.vx ?? 0, vy: a.vy ?? a[4]?.vy ?? 0 })) // sail: only while jump is held (needs: flag)
+    this.moss = (level.moss ?? []).flatMap(a => { const b = box(a); const out = []; for (let y = b.y; y < b.y + b.h; y += TILE) for (let x = b.x; x < b.x + b.w; x += TILE) out.push({ x, y, w: TILE, h: b.ledge ? 8 : TILE, k: 0, on: false, surface: 'grass', oneWay: !!b.ledge, site: b.site, hook: b.hook }); return out })
+    this.jumps = 0
+    this.dark = null
+    this.decor = (level.decor ?? []).map((d, i) => { const o = Array.isArray(d) ? { type: d[0], x: d[1], y: d[2], ...d[3] } : { ...d }; for (const k of TILE_KEYS) if (typeof o[k] === 'number') o[k] = px(o[k]); o.i = i; if (!PROPS[o.type]) throw new Error(`${level.id}: unknown prop "${o.type}"`); return o })
+    this.liveDecor = this.decor.filter(d => PROPS[d.type].live)
+    this.bakedDecor = this.decor.filter(d => !PROPS[d.type].live)
+    this.entities = (level.entities ?? []).map(d => {
+      const H = ENTITIES[d.type]
+      if (!H) throw new Error(`${level.id}: unknown entity type "${d.type}"`)
+      const e = { ...d }
+      for (const k of ['x', 'y', 'w', 'h']) if (typeof e[k] === 'number') e[k] = px(e[k])
+      if (e.path) e.path = e.path.map(p => p.map(px))
+      H.init?.(e, this)
+      return e
+    })
+    this.byId = Object.fromEntries(this.entities.map(e => [e.id, e]))
+    this.sockets = (level.sockets ?? []).map(d => {
+      const o = { ...d }
+      for (const k of ['x', 'y', 'x2', 'datum']) if (typeof o[k] === 'number') o[k] = px(o[k])
+      if (o.basin) o.basin = box(o.basin)
+      return new Socket(o, session.cloud)
+    })
+    for (const s of this.sockets) s.sync()
+    const sp = level.spawn
+    this.player = new Player(px(sp.x), px(sp.y))
+    this.player.face = sp.face ?? 1
+    this.checkpoint = { id: 'spawn', x: px(sp.x), y: px(sp.y) }
+    this.nib.place(px(sp.x) - 40, px(sp.y) - 60)
+    this.nib.visible = level.nib !== false
+    this.chunks = new Map()
+    this.chunkUse = 0
+    this.warm()
+  }
+
+  // --- services for entities
+  sound(n, o) { this.hooks.sound?.(n, o) }
+  emit(n, d) { this.hooks.emit?.(n, d) }
+  run(a) { this.hooks.run?.(a) }
+  talk(id) { this.hooks.talk?.(id) }
+  openSlate(ws, from) { this.hooks.openSlate?.(ws, from) }
+  collect(e) { this.hooks.collect?.(e) }
+  ctx() { return this.hooks.ctx() }
+  setFlag(n, v = true) { if (this.flags[n] === v) return; this.flags[n] = v; this.emit(`flag:${n}`, { value: v }) }
+  setCheckpoint(e) { this.checkpoint = { id: e.id, x: e.x, y: e.y }; this.sound('checkpoint'); this.bursts.motes(e.x - 12, e.y - 44, 24, 30, 14, '#ffd58a'); this.hooks.setCheckpoint?.(e) }
+  rngFor(e) { return rng(`${e.type}${e.i ?? e.id}${Math.round(e.x)}`) }
+
+  // --- collision queries
+  solids(r) {
+    const out = this.index.query(r, [])
+    for (const list of this.dynamic) for (const s of list) if (s.x < r.x + r.w + 4 && s.x + s.w > r.x - 4 && s.y < r.y + r.h + 24 && s.y + s.h > r.y - 24) out.push(s)
+    return out
+  }
+  gather(ctl) {
+    this.ladders = [...this.fixedLadders, ...this.sockets.flatMap(s => s.ladders)]
+    for (const e of this.entities) { const l = ENTITIES[e.type].ladders?.(e, this); if (l) this.ladders.push(...l) }
+    this.dynamic = this.sockets.map(s => s.solids)
+    for (const e of this.entities) { const l = ENTITIES[e.type].solids?.(e); if (l) this.dynamic.push(l) }
+    this.dynamic.push(this.moss.filter(m => m.on))
+    this.waters = [...this.waterZones, ...this.sockets.flatMap(s => s.waters)]
+    this.gusts = this.windZones.filter(z => test(z.when, this))
+    this.winds = this.gusts.filter(z => !z.sail || (ctl?.jump && test(z.needs, this)))
+  }
+
+  // --- simulator events
+  /** Shows a plan as holograms. Data reads show a ring. */
+  showPlan(plan) {
+    this.clearPlan()
+    const acts = plan.actions.filter(a => a.action !== 'no-op')
+    for (const s of this.sockets) {
+      const here = []
+      for (const a of acts) {
+        if (a.mode === 'data' || a.action === 'read') continue
+        const b = s.matches(a.type, a.before)
+        const n = s.matches(a.type, a.after)
+        if (b || n) here.push({ a, b, n })
+      }
+      if (!here.length) continue
+      const gone = here.find(h => h.b && (h.a.action !== 'update'))
+      const comes = here.find(h => h.n && (h.a.action !== 'update'))
+      const upd = here.find(h => h.a.action === 'update')
+      if (upd) s.setGhost('update', s.real?.attrs ?? upd.a.before, upd.a.after)
+      else if (gone && comes) s.setGhost('replace', gone.a.before, comes.a.after)
+      else if (gone) s.setGhost('delete', gone.a.before, null)
+      else s.setGhost('create', null, comes.a.after)
+      s.ghost.address = (upd ?? comes ?? gone).a.address
+    }
+    // Lookups in state are "no-op" data actions; fresh ones are "read". Both ask the world.
+    for (const a of plan.actions) if (a.mode === 'data') { const s = this.sockets.find(q => q.matches(a.type, a.after)) ?? this.sockets.find(q => q.site === a.after?.site); const e = this.entities.find(q => q.reads === a.type && (!q.site || Object.values(a.after ?? {}).includes(q.site))); const at = e ? { x: e.x, y: e.y - 40 } : s ? { x: s.def.x, y: s.def.y - 40 } : null; this.reads.push({ at, t: 0, address: a.address }) }
+    if (this.ghosts.length) this.sound('plan')
+    return this.ghosts.length
+  }
+  get ghosts() { return this.sockets.filter(s => s.ghost) }
+  clearPlan() { for (const s of this.sockets) s.clearGhost(); this.reads = [] }
+  /** Rectangle around everything a plan or a set of steps touches. */
+  focusOf(list) { const b = list.map(s => s.bounds()); return b.length ? union(b) : null }
+  /** Plays apply steps wave by wave. Calls done() after the last one; then the world equals the cloud. */
+  playSteps(steps, done) {
+    this.clearPlan()
+    const waves = new Map()
+    for (const st of steps) if (st.action !== 'read' && st.action !== 'no-op') waves.set(st.wave, [...(waves.get(st.wave) ?? []), st])
+    const list = [...waves.keys()].sort((a, b) => a - b).map(k => waves.get(k))
+    this.queue = { list, wait: 0, done, pending: [] }
+    this.advanceQueue()
+  }
+  advanceQueue() {
+    const q = this.queue
+    const wave = q.list.shift()
+    if (!wave) { this.queue = null; for (const s of this.sockets) s.sync(); q.done?.(); return }
+    let max = 0.05
+    q.pending = []
+    // Objects of one wave start slightly apart: they may run in parallel.
+    wave.forEach((st, i) => { const s = this.sockets.find(k => k.matches(st.type, st.attrs)) ?? (st.action === 'delete' ? this.sockets.find(k => k.real?.attrs.id === st.id) : null); if (s) q.pending.push({ at: this.t + Math.min(i, 8) * 0.12, s, st }) })
+    for (const p of q.pending) max = Math.max(max, p.at - this.t + 0.8)
+    q.until = this.t + max
+  }
+  updateQueue() {
+    const q = this.queue
+    if (!q) return
+    q.pending = q.pending.filter(p => {
+      if (this.t < p.at) return true
+      // A site that is emptied and refilled in the same apply: the old object leaves first.
+      if (p.st.action === 'create' && p.s.anim) return true
+      if (p.st.action === 'delete' && !p.s.real) return false
+      if (p.st.action === 'delete' && p.st.id && p.s.real.attrs.id && p.s.real.attrs.id !== p.st.id) return false
+      const dur = p.s.animate(p.st.action === 'delete' ? 'delete' : p.st.action === 'update' ? 'update' : 'create', p.st.attrs, this)
+      q.until = Math.max(q.until, this.t + dur + 0.05)
+      this.emit(`${p.st.action}:${p.s.type}@${p.s.site}`, { step: p.st })
+      return false
+    })
+    if (!q.pending.length && this.t >= q.until) this.advanceQueue()
+  }
+  /** Animates whatever changed in the cloud without an apply (drift, scripted events). */
+  reconcile(done) {
+    const steps = []
+    for (const s of this.sockets) { const o = s.find(); const a = s.real?.attrs; if (o && !a) steps.push({ action: 'create', type: s.type, attrs: { ...o.attrs }, wave: 0 }); else if (!o && a) steps.push({ action: 'delete', type: s.type, attrs: a, id: a.id, wave: 0 }); else if (o && JSON.stringify(a) !== JSON.stringify(o.attrs)) steps.push({ action: 'update', type: s.type, attrs: { ...o.attrs }, wave: 0 }) }
+    this.playSteps(steps, done)
+  }
+  /** Ends all animation at once (tests, skipping, loading). */
+  settle() { while (this.queue) { this.queue.pending = []; const d = this.queue.done; this.queue = null; for (const s of this.sockets) s.sync(); d?.() } for (const s of this.sockets) s.sync() }
+
+  // --- update
+  step(dt, ctl) {
+    this.t += dt
+    this.updateQueue()
+    for (const s of this.sockets) s.update(dt, this)
+    this.lampLight()
+    for (const e of this.entities) if (!ENTITIES[e.type].hidden?.(e, this)) ENTITIES[e.type].update?.(e, dt, this)
+    this.gather(ctl)
+    const p = this.player
+    p.sailing = this.winds.some(z => z.sail && overlap(p, z))
+    p.crouchT = p.crouching ? (p.crouchT ?? 0) + dt : 0
+    p.update(dt, ctl, this)
+    for (const ev of p.events) {
+      if (ev.type === 'jump') { this.jumps++; this.sound('jump'); this.bursts.dust(p.cx, p.feet, 4, this.dustColor()) }
+      if (ev.type === 'land') { this.sound('land', ev); this.bursts.dust(p.cx, p.feet, ev.v > 420 ? 12 : 5, this.dustColor(), ev.v > 420 ? 1.6 : 1); if (ev.v > 620) this.camera.kick(0.22) }
+      if (ev.type === 'bounce') { this.sound('bounce'); this.bursts.motes(p.cx - 26, p.feet - 6, 52, 8, 16, '#c8f0cf', 2.4); const e = this.entities.find(q => q.solid === ev.solid); if (e) ENTITIES[e.type].bounced?.(e) }
+      if (ev.type === 'splash') { this.sound('splash'); this.bursts.splash(p.cx, p.feet - 20, ev.big ? 26 : 12) }
+      if (ev.type === 'grab') this.sound('interact')
+    }
+    const w = this.winds.find(z => overlap(p, z))
+    this.wind = damp(this.wind, (this.th.indoor ? 0 : Math.sin(this.t * 0.4) * 0.5 - 0.6) + (w ? w.vx / 300 : 0), 2, dt)
+    const foot = this.art.update(dt, p, this.wind)
+    if (foot) { this.hooks.step?.(foot === 'rung' ? 'wood' : p.ground?.surface ?? this.th.surface, p.crouching); if (foot === 'step' && ['ash', 'snow', 'grass'].includes(p.ground?.surface ?? this.th.surface)) this.bursts.dust(p.cx - p.face * 4, p.feet, 1, this.dustColor(), 0.6) }
+    this.nib.aside = this.nearest?.type === 'npc' ? Math.sign(this.nearest.x - p.cx) || 1 : null
+    this.nib.update(dt, p, this.lookAt ?? (this.nearest ? { x: this.nearest.x, y: this.nearest.y - 24 } : null))
+    this.bursts.update(dt)
+    if (this.weather) this.weather.update(dt)
+    for (const r of this.reads) r.t += dt
+    if (!this.dropping && p.y > this.size.h + 90) this.fall('fell')
+    if (!(this.tick = ((this.tick ?? 0) + 1) % 8)) this.scanNearest()
+  }
+  /** Darkness of the innermost zone that names one, else of the level. */
+  zoneDark() { let d = this.th.darkness * (this.level.darkness ?? 1); for (const e of this.entities) if (e.type === 'zone' && e.on && e.darkness !== undefined) d = e.darkness; return d }
+  /** Distance to the next edge, gap or wall in the facing direction, in tiles. */
+  measure() {
+    const p = this.player
+    const f = p.face
+    const hit = (x, y) => this.solids({ x: x - 1, y: y - 1, w: 2, h: 2 }).find(s => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h)
+    const y = p.feet
+    let edge = null
+    for (let d = 0; d < 30 * TILE; d += 4) {
+      const x = p.cx + f * d
+      const wall = hit(x, y - 20)
+      if (wall && !wall.oneWay) { if (edge !== null) return { x0: edge, x1: f > 0 ? wall.x : wall.x + wall.w, y0: y, y1: y, tiles: Math.abs((f > 0 ? wall.x : wall.x + wall.w) - edge) / TILE }; if (wall.hidden) return null; const wx = f > 0 ? wall.x : wall.x + wall.w; return { x0: wx, x1: wx, y0: y, y1: wall.y, tiles: (y - wall.y) / TILE } }
+      const floor = hit(x, y + 6)
+      if (!floor && edge === null) edge = x
+      else if (floor && edge !== null) {
+        const side = s => (f > 0 ? s.x : s.x + s.w)
+        // Back to the exact edge we left
+        const from = hit(edge - f * 6, y + 6)
+        const a = from ? (f > 0 ? from.x + from.w : from.x) : edge
+        return { x0: a, x1: side(floor), y0: y, y1: y, tiles: Math.abs(side(floor) - a) / TILE }
+      }
+    }
+    return edge === null ? null : { x0: edge, x1: edge + f * 4 * TILE, y0: y, y1: y, tiles: null }
+  }
+  drawMeasure(g, m) {
+    const up = m.x0 === m.x1
+    const n = Math.floor((up ? m.y0 - m.y1 : Math.abs(m.x1 - m.x0)) / TILE + 0.01)
+    const s = Math.sign(m.x1 - m.x0)
+    const oy = up ? 0 : -14
+    g.save(); g.strokeStyle = '#fff3d6'; g.fillStyle = '#fff3d6'; g.lineWidth = 1.6; g.setLineDash([2, 5]); g.beginPath(); g.moveTo(m.x0, m.y0 + oy); g.lineTo(m.x1, m.y1 + oy); g.stroke(); g.setLineDash([])
+    for (let i = 0; i <= n; i++) { const long = i % 5 === 0 ? 7 : 4; g.beginPath(); if (up) { g.moveTo(m.x0 - long, m.y0 - i * TILE); g.lineTo(m.x0 + long, m.y0 - i * TILE) } else { g.moveTo(m.x0 + s * i * TILE, m.y0 + oy - long); g.lineTo(m.x0 + s * i * TILE, m.y0 + oy + long) } g.stroke() }
+    g.font = '600 15px ui-monospace, Menlo, monospace'; g.textAlign = 'center'; g.shadowColor = '#000'; g.shadowBlur = 6
+    g.fillText(m.tiles === null ? 'far' : String(Math.round(m.tiles * 2) / 2), (m.x0 + m.x1) / 2 + (up ? -20 : 0), (m.y0 + m.y1) / 2 + (up ? 4 : -28)); g.restore()
+  }
+  dustColor() { return this.th.ground.top }
+  fall(why) { if (this.dropping) return; this.dropping = true; this.sound('fall'); this.hooks.onFall?.(why) }
+  respawn() { const c = this.checkpoint; this.player.place(c.x, c.y); this.nib.place(c.x - 40, c.y - 60); this.camera.snap(this.player); this.dropping = false }
+  scanNearest() {
+    let best = null
+    let bd = 1e9
+    const p = this.player
+    const r = { x: p.x - 14, y: p.y - 6, w: p.w + 28, h: p.h + 12 }
+    for (const e of [...this.entities, ...this.useableSockets()]) {
+      const H = e.socket ? null : ENTITIES[e.type]
+      if (H && (H.area || H.hidden?.(e, this) || !H.prompt || !test(e.when, this))) continue
+      if (!overlap(r, H ? entityRect(e) : e.rect)) continue
+      const text = H ? H.prompt(e, this) : e.text
+      if (!text) continue
+      const d = Math.abs(e.x - p.cx)
+      if (d < bd) { bd = d; best = e; this.promptText = text }
+    }
+    this.nearest = best
+  }
+  /** Lifts can be called from any landing beside them. */
+  useableSockets() { return this.sockets.filter(s => s.type === 'reach_lift' && s.real && !s.anim && this.player.ground !== s.real.geo.deck && !s.real.e.moving && Math.abs(s.real.geo.deck.y - this.player.feet) > 20).map(s => ({ socket: s, x: s.def.x, y: s.def.y, text: 'Call the lift', rect: { x: s.def.x - px(3), y: s.def.y - s.real.geo.travel - 60, w: px(6), h: s.real.geo.travel + 80 } })) }
+  use() {
+    const e = this.nearest
+    if (!e) return false
+    if (e.socket) { e.socket.S.use(e.socket.real.e); this.sound('thud'); return true }
+    this.art.pose = 'interact'; this.art.poseHold = 0.35
+    this.sound('interact')
+    ENTITIES[e.type].use(e, this)
+    return true
+  }
+  /** Moss answers to lamp light: tiles whose centre is within the radius become solid. */
+  lampLight() {
+    if (!this.moss.length) return
+    const lamps = this.sockets.filter(s => s.type === 'reach_lamp' && s.real && !(s.anim?.kind === 'delete' && s.anim.t > 0.2) && !(s.anim?.kind === 'create' && s.anim.t < s.anim.solidAt)).map(s => s.real.geo.ring)
+    for (const m of this.moss) { m.on = m.site ? lampAt(this, m) : lamps.some(l => Math.hypot(m.x + 16 - l.x, m.y + 16 - l.y) <= l.r + 1); m.k = damp(m.k, m.on ? 1 : 0, 6, STEP) }
+  }
+
+  // --- static chunks: walls and decor behind, terrain in front of them
+  resize(vw, vh, scale) { this.camera.w = vw; this.camera.h = vh; if (this.scale !== scale) { this.scale = scale; this.chunks.clear() } this.backdrop.build(vw, vh, scale) }
+  chunk(cx, cy) {
+    const key = `${cx},${cy}`
+    let c = this.chunks.get(key)
+    if (!c) {
+      const k = Math.min(this.scale ?? 1, 2)
+      const area = { x: cx * CHUNK, y: cy * CHUNK, w: CHUNK, h: CHUNK }
+      const wide = { x: area.x - 24, y: area.y - 40, w: CHUNK + 48, h: CHUNK + 80 }
+      const props = this.bakedDecor.filter(d => overlap(wide, this.propBox(d)))
+      const any = props.length || this.solidList.some(s => !s.hidden && overlap(wide, s)) || this.oneWays.some(s => overlap(wide, { ...s, h: 26 })) || this.ladders.some(s => overlap(wide, s))
+      c = { empty: !any }
+      if (any) {
+        c.c = makeCanvas((CHUNK + 1) * k, (CHUNK + 1) * k)
+        const g = c.c.getContext('2d')
+        g.scale(k, k); g.translate(-area.x, -area.y)
+        const paint = d => { g.save(); PROPS[d.type].draw(g, d, this.th, 0, this.rngFor(d)); g.restore() }
+        const z = d => d.z ?? PROPS[d.type].z ?? 0
+        props.sort((a, b) => z(a) - z(b))
+        props.filter(d => z(d) < 5).forEach(paint)
+        paintTerrain(g, area, this.solidList, this.edges, this.th)
+        for (const s of this.oneWays) if (overlap(wide, { ...s, h: 26 })) paintOneWay(g, s, this.th)
+        for (const l of this.fixedLadders) if (overlap(wide, l)) paintLadder(g, l, this.th)
+        props.filter(d => z(d) >= 5).forEach(paint)
+      }
+      this.chunks.set(key, c)
+    }
+    c.used = this.chunkUse
+    return c
+  }
+  propBox(d) {
+    const P = PROPS[d.type]
+    if (P.box) return { x: d.x - 40, y: d.y - (d.h ?? 80) - 40, w: d.w + 80, h: (d.h ?? 80) * 2 + 80 }
+    if (P.span) return { x: Math.min(d.x, d.x2) - 30, y: Math.min(d.y, d.y2) - 30, w: Math.abs(d.x2 - d.x) + 60, h: Math.abs(d.y2 - d.y) + 90 }
+    const w = Math.max(P.w, d.w ?? 0, (d.s ?? 0) * 3)
+    const h = Math.max(P.h, d.h ?? 0, (d.s ?? 0) * 4)
+    return { x: d.x - w / 2 - 20, y: d.y - h - 20, w: w + (d.type === 'footprints' || d.type === 'fence' ? w : 0) + 40, h: h + 40 + (P.below ?? 0) }
+  }
+  /** Paints the chunks around the start so that the first frames do not stutter. */
+  warm() { this.warmQueue = null }
+  visible(view, pad = 0) { const out = []; for (let cy = Math.floor((view.y - pad) / CHUNK); cy <= Math.floor((view.y + view.h + pad) / CHUNK); cy++) for (let cx = Math.floor((view.x - pad) / CHUNK); cx <= Math.floor((view.x + view.w + pad) / CHUNK); cx++) out.push([cx, cy]); return out }
+
+  // --- draw. g is in view units (960 x 540 and up); ui: {dim, reduced}
+  draw(g, dt, a, ui = {}) {
+    const cam = this.camera
+    const { th, t } = this
+    const p = this.player
+    const view = cam.view
+    this.chunkUse++
+    this.backdrop.draw(g, cam, dt, this.bounds)
+    if (this.weather) this.weather.draw(g, cam, false)
+    g.save()
+    g.scale(cam.zoom, cam.zoom)
+    g.translate(-cam.x, -cam.y)
+    const near = (b, m = 120) => b.x < view.x + view.w + m && b.x + b.w > view.x - m && b.y < view.y + view.h + m && b.y + b.h > view.y - m
+    // Water and basins sit behind the terrain so that shores overlap them.
+    for (const s of this.sockets) if (s.type === 'reach_cistern' && near(s.bounds(), 300)) s.draw(g, th, t, this)
+    for (const [cx, cy] of this.visible(view)) { const c = this.chunk(cx, cy); if (!c.empty) g.drawImage(c.c, cx * CHUNK, cy * CHUNK, CHUNK + 1, CHUNK + 1) }
+    for (const z of this.waterZones) if (near(z)) this.drawWater(g, z)
+    for (const z of this.gusts ?? this.winds) if (near(z)) this.drawWind(g, z)
+    for (const d of this.liveDecor) if (near(this.propBox(d), 60)) { g.save(); PROPS[d.type].draw(g, d, th, t, this.rngFor(d)); g.restore() }
+    this.drawMoss(g, near)
+    for (const s of this.sockets) if (s.type !== 'reach_cistern' && near(s.bounds(), 300)) { g.save(); s.draw(g, th, t, this); g.restore() }
+    for (const e of this.entities) { const H = ENTITIES[e.type]; if (H.draw && !H.hidden?.(e, this) && (e.path || near({ x: e.x - 200, y: e.y - 200, w: 400 + (e.w ?? 0), h: 400 }))) { g.save(); H.draw(g, e, this); g.restore() } }
+    // Contact shadow, player, companion
+    const x = p.px + (p.x - p.px) * a + p.w / 2
+    const y = p.py + (p.y - p.py) * a + p.h
+    const dy = p.stepOffset
+    if (p.grounded) { g.fillStyle = 'rgba(0,0,0,.32)'; g.beginPath(); g.ellipse(x, y + 1.2, 13, 2.6, 0, 0, 7); g.fill() }
+    if (this.art.poseHold > 0) { this.art.poseHold -= dt; if (this.art.poseHold <= 0 && this.art.pose === 'interact') this.art.pose = ui.slate ? 'slate' : null }
+    if (!this.hidePlayer) this.art.draw(g, x, y + dy, p, th)
+    this.nib.draw(g)
+    this.bursts.draw(g, false)
+    g.restore()
+
+    this.lighting.begin()
+    this.lighting.t = t
+    const L = this.lighting
+    for (const d of this.decor) { const l = PROPS[d.type].light?.(d, th); if (l) L.add(l) }
+    for (const s of this.sockets) s.lights(L, this)
+    for (const e of this.entities) { const H = ENTITIES[e.type]; if (H.hidden?.(e, this)) continue; const l = H.light?.(e, this); if (l) L.add(l); if (H.lights) for (const q of H.lights(e, this)) L.add(q) }
+    if (this.nib.visible) L.add(this.nib.light())
+    L.add({ x, y: y - 24, r: 120, color: '#9fb4d0', power: 0.42, glow: 0 })
+    if (this.moss.some(m => m.k > 0.05)) for (const m of this.moss) if (m.k > 0.05 && (m.x / 32 + m.y / 32) % 3 < 1) L.add({ x: m.x + 16, y: m.y + 10, r: 64, color: '#7fe0a0', power: 0.5 * m.k, glow: 0.5 })
+    this.dark = damp(this.dark ?? this.zoneDark(), this.zoneDark(), 1.6, dt)
+    L.draw(g, cam, this.dark, th.dark)
+    L.glows(g, cam)
+
+    // Emissive pass: holograms, sparks, slate
+    g.save()
+    g.scale(cam.zoom, cam.zoom)
+    g.translate(-cam.x, -cam.y)
+    for (const s of this.sockets) if (s.ghost && near(s.bounds(), 200)) { g.globalAlpha = this.stale ? 0.4 : 1; s.drawGhost(g, th, t, cam.zoom, !ui.reduced); g.globalAlpha = 1 }
+    for (const r of this.reads) readRing(g, r.at?.x ?? this.nib.x, r.at?.y ?? this.nib.y, r.t, !ui.reduced)
+    this.bursts.draw(g, true)
+    if (this.ruler) this.drawMeasure(g, this.ruler)
+    if (ui.slate) { g.save(); g.globalCompositeOperation = 'lighter'; slateGlow(g, x + p.face * 13, y - 26, 1); g.restore() }
+    g.restore()
+    if (this.weather) this.weather.draw(g, cam, true)
+    this.backdrop.front(g, cam, this.bounds)
+    if (this.chunks.size > 60) for (const [k, c] of this.chunks) if (this.chunkUse - c.used > 600) this.chunks.delete(k)
+  }
+  /** Spends spare time painting chunks that will be needed soon. */
+  prefetch() { for (const [cx, cy] of this.visible(this.camera.view, 420)) if (!this.chunks.has(`${cx},${cy}`)) { this.chunk(cx, cy); return true } return false }
+  drawWater(g, z) {
+    const t = this.t
+    g.fillStyle = linear(g, 0, z.y, 0, z.y + z.h, [alpha('#6fd6cf', 0.5), alpha('#1b5f74', 0.74), alpha('#0b2a3c', 0.9)]); g.fillRect(z.x, z.y, z.w, z.h)
+    g.strokeStyle = alpha('#d8fff8', 0.75); g.lineWidth = 1.5; g.beginPath(); for (let x = 0; x <= z.w; x += 6) g[x ? 'lineTo' : 'moveTo'](z.x + x, z.y + Math.sin(x * 0.06 + t * 2) * 1.3 + Math.sin(x * 0.027 - t * 1.2)); g.stroke()
+  }
+  drawWind(g, z) {
+    g.save(); g.beginPath(); g.rect(z.x, z.y, z.w, z.h); g.clip(); g.strokeStyle = alpha(this.th.pale, 0.26); g.lineWidth = 1.4
+    const up = Math.abs(z.vy) > Math.abs(z.vx)
+    for (let i = 0; i < 9; i++) { const len = 26 + (i * 17) % 34; const sp = 150 + (i * 37) % 90; if (up) { const yy = z.y + z.h - ((this.t * sp + i * 97) % (z.h + len)); const xx = z.x + ((i + 0.5) / 9) * z.w; g.beginPath(); g.moveTo(xx, yy + len); g.quadraticCurveTo(xx + 5 * Math.sin(this.t * 2 + i), yy + len / 2, xx, yy); g.stroke() } else { const xx = z.x + ((this.t * sp * Math.sign(z.vx) + i * 97) % (z.w + len) + z.w + len) % (z.w + len) - len; const yy = z.y + ((i + 0.5) / 9) * z.h; g.beginPath(); g.moveTo(xx, yy); g.lineTo(xx + len, yy); g.stroke() } }
+    g.restore()
+  }
+  drawMoss(g, near) {
+    const { th, t } = this
+    for (const m of this.moss) {
+      if (!near(m)) continue
+      const r = rng(m.x * 7 + m.y)
+      const c = mix(mix(th.ground.base, th.ground.deep, 0.3), '#4fbf86', m.k)
+      g.globalAlpha = 0.3 + 0.7 * m.k
+      g.fillStyle = linear(g, 0, m.y, 0, m.y + 32, [mix(c, '#d8ffd0', 0.35 * m.k), shade(c, -0.45)])
+      g.beginPath(); g.moveTo(m.x, m.y + 2); for (let i = 0; i <= 4; i++) g.lineTo(m.x + i * 8, m.y + (i % 2) * 1.5 * (1 - m.k)); g.lineTo(m.x + 32, m.y + 20 + r() * 8); g.quadraticCurveTo(m.x + 16, m.y + 34, m.x, m.y + 20 + r() * 8); g.closePath(); g.fill()
+      g.strokeStyle = alpha(mix(th.ground.top, '#c8ffd0', m.k), 0.4 + 0.6 * m.k); g.lineWidth = 1.2
+      for (let i = 0; i < 5; i++) { const x = m.x + 3 + r() * 26; const h = 3 + r() * 7 * (0.5 + m.k); g.beginPath(); g.moveTo(x, m.y + 1); g.lineTo(x + Math.sin(t * 1.6 + x) * 1.6, m.y - h); g.stroke() }
+      if (!m.k || m.k < 0.5) { g.setLineDash([2, 5]); g.strokeStyle = alpha(th.pale, 0.35); g.strokeRect(m.x + 1, m.y + 1, 30, 26); g.setLineDash([]) }
+      g.globalAlpha = 1
+    }
+  }
+  /** Summary for tests and saves. */
+  summary() { return { player: { x: Math.round(this.player.cx), y: Math.round(this.player.feet), vx: Math.round(this.player.vx), vy: Math.round(this.player.vy), grounded: this.player.grounded, mode: this.player.mode, crouching: this.player.crouching, face: this.player.face }, checkpoint: this.checkpoint.id, sockets: this.sockets.map(s => ({ id: s.id, type: s.type, site: s.site, real: s.real ? s.real.attrs : null, ghost: s.ghost?.kind ?? null, busy: !!s.anim, solid: s.solids.length > 0, box: s.bounds() })), entities: this.entities.map(e => ({ id: e.id, type: e.type, x: Math.round(e.x), y: Math.round(e.y) })), nearest: this.nearest ? this.nearest.id ?? this.nearest.socket?.id : null, busy: !!this.queue } }
+}
+export { inside, clamp, glow, EMPTY }

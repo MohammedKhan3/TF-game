@@ -89,6 +89,57 @@ constraints, Cloud, Backend, state), `cli` (Workspace and commands), `index` (pu
 - Numbers are doubles. Only the first syntax error of a file is reported. `init` reports structural errors once (the CLI repeats them). `1/0` is an error.
 - With `-auto-approve` the CLI prints plan warnings after the work; the simulator prints them with the plan. It does not print the "Applied changes may be incomplete" warning after a `-target` apply, and it lists outputs after `destroy -target`, which the CLI does not.
 
+## Game modules
+| File | Role |
+|---|---|
+| `src/game.js` | The only module that knows all others: scenes, loop, camera choice, simulator commands (`exec`, `answer`, `handle`, `finish`), saving |
+| `src/engine/physics.js` | `Player`, fixed step 1/120 s, drawn with interpolation. Used by the unit tests too: no DOM |
+| `src/engine/{camera,particles,lighting,audio,input,util}.js` | View 540 units high, 16:9 to 21:9; weather and bursts; darkness mask and glows; all sound is synthesised |
+| `src/world/world.js` | A running level: geometry, entities, sockets, plan ghosts, step queue, draw order. Static layers are cached in 512 px chunks |
+| `src/world/sockets.js`, `structures.js` | A socket shows the cloud object of one type at one site. A structure draws and collides one resource type |
+| `src/world/entities.js`, `art/props.js` | Registries of things with behaviour and of decor |
+| `src/world/director.js` | Triggers, scripts, dialogue lines, quests, puzzles, hints |
+| `src/world/compile.js` | GAME_DESIGN.md 6.2 chapter + layout -> native level |
+| `src/ui/*` | DOM overlays: slate, dialogue, menus, journal, touch buttons |
+| `src/save.js` | Versioned save (`SAVE_VERSION`, `MIGRATIONS`), memory fallback when storage is blocked |
+
+After a command: print, ghosts or animated steps, then `finish()`: goals, triggers (`ok:` / `error:` / `command` / `applied`), Nib's general remark if nobody spoke, save.
+Socket collision exists only for real, assembled objects. Ghosts never collide.
+
+## Level files
+Levels are data. Two formats give the same thing; register the result in `src/content/chapters/index.js`.
+
+**Design format** (use this for the chapters): GAME_DESIGN.md 6.2 plus `layouts[id]`: `export default compile(chapter, layouts.ch01)`. Unknown ids throw at load time.
+- Collision follows `geometry.js` `collide` (tests/browser/design.spec.mjs compares both for all eight layouts, as found and solved).
+- Fields added to 6.2: `dialogue {id: [{who, text, mood}]}`, `lore {id: {title, text, record?}}`, `items {id: {title, text}}`, `fragments {id: {title, note}}` (code comes from the config), `pages {wsId: {label, readonly, locked, hidden}}`, `report {text, concepts}`, `slate {needs: flag, missing}`, `cinematics`, `intro`, `achievements`, `ends(g)` (condition of the finale).
+- `spots[id]` may also have `who` (npc), `flag` (use), `stay` (a gift that is not picked up). `bind[site]` may be a list when several types share a site.
+- `hints` names a dialogue entry `{puzzleId: [tier1, tier2, tier3]}`.
+- `look`: the theme is chosen by chapter id (or `look.theme`); `weather`, `darkness`, `sky.orb`, `sky.stars` and `props` are applied. `sky.top/bottom` and `terrain` are not: themes in `palettes.js` have more tones. `props` must exist in `art/props.js`.
+- Not covered: `toy` kinds other than `sail` (belts, trays, swapping shelves, buckets and spores come from the layout; echo levers and light-rails do not exist yet), gust timing, `puzzle.quest` (set quests with an action).
+
+**Native format** (reference: `chapters/sandbox.js`). Units are tiles; x, y of an entity is its foot, of a rectangle its top left.
+```
+id number kicker title subtitle open hidden palette[3] config (configs id | inline def) theme ('outpost' | {extends, ...})
+size{w,h} spawn{x,y,face} darkness weather music intro
+solids [x,y,w,h,{style}]  oneWays [x,y,w]  ladders [x,y,h]  waters [x,y,w,h]  moss [x,y,w,h,{ledge,site,hook}]
+winds {x,y,w,h,vx,vy,when, sail (only while jump is held), needs: flag}
+decor [prop,x,y,{...}]   sockets {id,type,site,x,y,...}   entities {id,type,x,y,...}
+workspaces {id: {label,open,frame[x,y,w,h],readonly[],newFiles,locked,hidden}}
+fragments lore items quests dialogue triggers puzzles hints achievements cinematics slate report
+```
+- Conditions (`when`, `if`, `open`): function of ctx, `'flag'` or `'!flag'`. ctx = `{session, ws, workspaces, cloud, state, outputs, flags, taken, solved, quest, player, entities, sockets, jumps, last}`; `last = {cmd, ok, summaries, plan, steps, cancelled}`.
+- Triggers: `{on, if, do, once = true, parallel, group}`. Events: `start resume enter:ID exit:ID talk:ID inspect:ID terminal:ID pickup:ID opened:ID flag:NAME slate slate-closed fell idle solved:ID command applied ok:CMD error:CMD create|update|delete:TYPE@SITE`; a trailing `*` matches any rest. In a `group` only the first trigger that talks fires per event.
+- Actions: `say bark choose if/then/else wait(+blocks) flag give lore journal quest begin bypass camera(+time, hold) cinematic nib event walk pose slate(+from) sound shake toast achievement checkpoint teleport fade mood next complete`, or a function (ctx, game).
+- Puzzles: the config supplies `goal(session)`; a level entry with the same id adds `do`, `when`, or its own `goal(ctx)`. Goals run after commands and events, never per frame.
+
+**Registries**: `defineStructure(type, {geom, paint, live, update, use, assemble})`, `defineEntity(type, {init, update, draw, light, solids, ladders, prompt, use})`, `defineProp`. Entities: `npc inspect terminal pickup zone checkpoint door platform belt bounce ledge climb lever hazard exit prop`.
+Attributes become tiles only in `content/configs/geometry.js` (`shapes`), for real objects and ghosts alike.
+
+## Tools
+- `npm start [port]` serves the sources. `npm run build` writes `dist/index.html`: one file, no requests, works from `file://` and in a sandboxed frame. The bundler needs `import`/`export` at the start of a line and no import cycles.
+- `npm run test:browser -- [filter]` runs `tests/browser/*.spec.mjs`; page errors, console warnings and outside requests fail a test. Screenshots: `tests/browser/out/`.
+
 ## Browser-test hooks
 `window.__game` exposes: `state()` (serialisable snapshot: scene, chapter, player{x,y,vx,vy,grounded}, flags, quest, inventory, dialogue,
 entities summary, fps), `ws` (current workspace), `teleport(x,y)` and `step(ms)` for tests only. Playthrough tests use real key events wherever possible.
+Also: `manual(true)` stops real time so that only `step(ms)` advances the game (one draw at the end); `start(id, {fresh})` opens a level; `addLevel(def, layout?)` registers one; `game` is the `Game` object. `teleport` takes the foot position in px.

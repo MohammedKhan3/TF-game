@@ -1,0 +1,184 @@
+// Runs the story of a level: triggers, action scripts, dialogue, puzzles, quests and hints. Time comes from update(dt), so it is
+// deterministic under window.__game.step().
+import { chapters } from '../content/configs/index.js'
+import { SYSTEM } from '../content/system.js'
+import { TILE } from '../engine/util.js'
+import { ENTITIES, test } from './entities.js'
+
+const talks = list => arr(list).some(a => a.say !== undefined || a.bark !== undefined)
+const arr = x => (x === undefined || x === null ? [] : Array.isArray(x) ? x : [x])
+
+export class Director {
+  constructor(game, level, world, saved) {
+    this.game = game
+    this.level = level
+    this.world = world
+    this.lines = { ...SYSTEM, ...level.dialogue }
+    this.fired = new Set(saved?.fired)
+    this.solved = new Set(saved?.solved)
+    this.begun = new Set(saved?.begun)
+    this.quest = saved?.quest ?? null
+    this.rotation = saved?.rotation ?? {}
+    this.hintAt = saved?.hintAt ?? {}
+    this.scripts = [] // FIFO of {actions, i, busy}
+    this.barks = []
+    this.bark = null
+    this.fails = 0
+    this.idle = 0
+  }
+  serialize() { return { fired: [...this.fired], solved: [...this.solved], begun: [...this.begun], quest: this.quest, rotation: this.rotation, hintAt: this.hintAt } }
+  get def() { return chapters[this.game.session.id] }
+
+  // --- triggers: {id?, on: 'event' | [events], if?, once? (default true), do: [actions], parallel?}
+  emit(name, data = {}) {
+    const list = this.level.triggers ?? []
+    const spoken = new Set()
+    list.forEach((t, i) => {
+      if (!arr(t.on).some(o => o === name || (o.endsWith('*') && name.startsWith(o.slice(0, -1))))) return
+      const id = t.id ?? `t${i}`
+      if (t.once !== false && this.fired.has(id)) return
+      if (!test(t.if, this.world)) return
+      // Triggers of one group share a voice: only the first that talks is heard, the others wait for a later event.
+      if (t.group && talks(t.do)) { if (spoken.has(t.group)) return; spoken.add(t.group) }
+      this.fired.add(id)
+      this.run(t.do, t.parallel)
+    })
+    this.game.onEvent?.(name, data)
+  }
+  run(actions, parallel) { const s = { actions: [...arr(actions)], i: 0, busy: null }; if (parallel) { this.side = [...(this.side ?? []), s] } else this.scripts.push(s) }
+  get blocking() { return this.scripts.some(s => s.busy?.blocks) }
+
+  update(dt) {
+    this.dt = dt
+    this.advance(this.scripts)
+    if (this.side?.length) { for (const s of [...this.side]) { const one = [s]; this.advance(one); if (!one.length) this.side.splice(this.side.indexOf(s), 1) } }
+    this.updateBarks(dt)
+  }
+  advance(list) {
+    for (let guard = 0; guard < 50 && list.length; guard++) {
+      const s = list[0]
+      if (s.busy) { if (!s.busy.done(this.dt)) return; s.busy = null }
+      if (s.i >= s.actions.length) { list.shift(); continue }
+      const r = this.act(s.actions[s.i++], s)
+      if (r) s.busy = r
+    }
+  }
+  /** Performs one action. Returns {done(dt) -> bool, blocks} when it takes time. */
+  act(a, script) {
+    const { game: G, world: W } = this
+    if (typeof a === 'function') { a(G.ctx(), G); return null }
+    const timer = (t, blocks = true) => ({ blocks, done: dt => (t -= dt) <= 0 })
+    if (a.if !== undefined) { script.actions.splice(script.i, 0, ...arr(test(a.if, W) ? a.then : a.else)); return null }
+    if (a.say !== undefined) { const lines = this.resolve(a.say); if (!lines.length) return null; let over = false; G.ui.dialogue.play(lines, () => { over = true }); return { blocks: true, done: () => over } }
+    if (a.choose) { let over = false; G.ui.dialogue.choose(a.choose, o => { over = true; script.actions.splice(script.i, 0, ...arr(o.do)) }); return { blocks: true, done: () => over } }
+    if (a.bark !== undefined) { this.speak(a.bark, a); return null }
+    if (a.wait !== undefined) return timer(a.wait, a.blocks ?? false)
+    if (a.flag !== undefined) { if (typeof a.flag === 'string') W.setFlag(a.flag, a.value ?? true); else for (const [k, v] of Object.entries(a.flag)) W.setFlag(k, v); return null }
+    if (a.give !== undefined) { for (const id of arr(a.give)) G.give(id); return null }
+    if (a.lore !== undefined) { G.unlockLore(a.lore, a.open !== false); return a.open === false ? null : { blocks: true, done: () => !G.ui.isOpen('reader') } }
+    if (a.journal !== undefined) { for (const id of arr(a.journal)) G.unlockJournal(id); return null }
+    if (a.quest !== undefined) { this.setQuest(a.quest); return null }
+    if (a.bypass !== undefined) { this.bypass(a.bypass); return null }
+    if (a.begin !== undefined) { this.begin(a.begin); return null }
+    if (a.camera !== undefined) { const f = this.frame(a.camera); G.cameraFrame = f; const t = timer(a.time ?? 2, true); return { blocks: true, done: dt => { if (!t.done(dt)) return false; if (!a.hold) G.cameraFrame = null; return true } } }
+    if (a.cinematic !== undefined) { let over = false; G.playCinematic(a.cinematic, () => { over = true }); return { blocks: true, done: () => over } }
+    if (a.nib !== undefined) { const n = a.nib ?? {}; if (n.mood) W.nib.mood = n.mood; if (n.to !== undefined) W.nib.goal = n.to && { x: n.to[0] * TILE, y: n.to[1] * TILE }; if (n.visible !== undefined) W.nib.visible = n.visible; if (n.flare) W.nib.flare = n.flare; if (n.look !== undefined) W.lookAt = n.look && this.point(n.look); return null }
+    if (a.event !== undefined) { this.def.events[a.event](G.session); let over = false; W.reconcile(() => { over = true; this.check() }); return { blocks: false, done: () => over } }
+    if (a.walk) { W.byId[a.walk.id].walkTo = a.walk.to * TILE; return null }
+    if (a.pose !== undefined) { W.art.pose = a.pose; return null }
+    if (a.slate !== undefined) { if (typeof a.slate === 'string' && G.level.slate && !G.slateReady()) return null; if (a.slate) G.openSlate(typeof a.slate === 'string' ? a.slate : undefined, a.from); else G.closeSlate(); return null }
+    if (a.sound) { G.audio.play(a.sound); return null }
+    if (a.shake) { W.camera.kick(a.shake); return null }
+    if (a.toast) { G.ui.toast(a.toast, a.icon); return null }
+    if (a.achievement) { G.achieve(a.achievement); return null }
+    if (a.checkpoint) { const e = W.byId[a.checkpoint]; W.setCheckpoint(e); return null }
+    if (a.teleport) { W.player.place(a.teleport[0] * TILE, a.teleport[1] * TILE); W.nib.place(W.player.cx - 40, W.player.feet - 60); W.camera.snap(W.player); return null }
+    if (a.fade) { G.fadeTo(a.fade === 'out' ? 1 : 0); return timer(0.5) }
+    if (a.mood) { G.audio.setMood({ ...W.th.music, ...a.mood }); return null }
+    if (a.next) { G.startLevel(a.next); return null }
+    if (a.complete) { G.completeChapter(a.complete); return null }
+    throw new Error(`unknown action ${JSON.stringify(a)}`)
+  }
+  point(p) { if (Array.isArray(p)) return { x: p[0] * TILE, y: p[1] * TILE }; const e = this.world.byId[p]; if (e) return { x: e.x, y: e.y - 30 }; const s = this.world.sockets.find(q => q.id === p || q.site === p); const b = s.bounds(); return { x: b.x + b.w / 2, y: b.y + b.h / 2 } }
+  frame(c) { if (typeof c === 'object' && !Array.isArray(c) && c.x !== undefined) return { x: c.x * TILE, y: c.y * TILE, w: c.w * TILE, h: c.h * TILE, minZoom: c.zoom ?? 0.6, maxZoom: c.zoom ?? 1.4 }; const p = this.point(c.to ?? c); const w = (c.w ?? 18) * TILE; return { x: p.x - w / 2, y: p.y - w * 0.28, w, h: w * 0.56, minZoom: 0.5, maxZoom: 1.6 } }
+
+  // --- lines
+  /** id | [ids] | [{who, text, mood}] | [{if, say}] -> playable lines. Ids that hold several variants rotate. */
+  resolve(x) {
+    if (typeof x === 'string') { const d = this.lines[x]; if (!d) throw new Error(`${this.level.id}: no dialogue "${x}"`); return d.rotate ? [this.rotate(x, d.rotate)] : arr(d) }
+    const list = arr(x)
+    if (list[0] && list[0].say !== undefined) { const m = list.find(o => test(o.if, this.world)); return m ? (this.marks(m), this.resolve(m.say)) : [] }
+    return list.flatMap(o => (typeof o === 'string' ? this.resolve(o) : [o]))
+  }
+  marks(m) { if (m.flag) this.world.setFlag(m.flag); if (m.do) this.run(m.do) }
+  rotate(id, list) { const i = ((this.rotation[id] ?? -1) + 1) % list.length; this.rotation[id] = i; return list[i] }
+  talk(id) { this.run([{ say: id }]) }
+  /** Ambient lines above the speaker; never blocks. */
+  speak(x, o = {}) { if (o.replace) { this.barks = []; this.bark = null } this.barks.push(...this.resolve(x).map(l => ({ ...l, from: o.from }))) }
+  updateBarks(dt) {
+    const ui = this.game.ui
+    if (ui.dialogue.active) { if (this.bark) { ui.bark(null); this.barks.unshift(this.bark.line); this.bark = null } this.world.speaking = ui.dialogue.who; return }
+    if (!this.bark && this.barks.length) { const line = this.barks.shift(); this.bark = { line, t: 0, dur: 1.5 + line.text.length * 0.055 }; ui.bark(line); if (line.mood) this.world.nib.mood = line.mood }
+    if (this.bark) {
+      const b = this.bark
+      b.t += dt
+      const n = Math.floor(b.t * 38)
+      if (n !== b.n && n < b.line.text.length) { b.n = n; if (n % 3 === 0) { this.game.audio.voice(b.line.who, b.line.text[n]); if (b.line.who === 'nib') this.world.nib.talk = 1 } }
+      ui.barkProgress(n)
+      if (b.t > b.dur) { ui.bark(null); this.bark = null }
+    }
+    this.world.speaking = this.bark && this.bark.t < this.bark.line.text.length / 38 ? this.bark.line.who : null
+  }
+
+  // --- puzzles. Config puzzles (content/configs) supply goal(session); a level may add or replace with goal(ctx).
+  puzzles() {
+    const own = Object.fromEntries((this.level.puzzles ?? []).map(p => [p.id, p]))
+    const base = this.def?.puzzles ?? []
+    return [...base.map(p => ({ ...own[p.id], id: p.id, optional: p.optional, begin: p.begin, goal: own[p.id]?.goal ? () => own[p.id].goal(this.game.ctx()) : () => p.goal(this.game.session) })), ...(this.level.puzzles ?? []).filter(p => !base.some(b => b.id === p.id)).map(p => ({ ...p, goal: () => p.goal(this.game.ctx()) }))]
+  }
+  begin(id) { if (this.begun.has(id)) return; this.begun.add(id); this.puzzles().find(p => p.id === id)?.begin?.(this.game.session); this.check() }
+  /** Tests goals after every command and scripted change. Solving never unsolves. */
+  check() {
+    for (const p of this.puzzles()) {
+      if (this.solved.has(p.id) || !test(p.when, this.world)) continue
+      let ok = false
+      try { ok = !!p.goal() } catch (e) { console.warn(`goal ${p.id}`, e) }
+      if (ok) this.finishPuzzle(p)
+    }
+  }
+  /** The player got past a puzzle some other way: the story moves on just the same. */
+  bypass(id) { if (this.solved.has(id)) return; this.finishPuzzle(this.puzzles().find(p => p.id === id)) }
+  finishPuzzle(p) {
+    this.solved.add(p.id)
+    this.fails = 0
+    this.game.audio.play('ok')
+    this.world.setFlag(`solved:${p.id}`)
+    if (p.do) this.run(p.do)
+    this.emit(`solved:${p.id}`)
+    this.game.save()
+  }
+  setQuest(id) { const q = id && (this.level.quests?.[id] ?? { text: id }); this.quest = id; this.game.ui.quest(q) }
+  get questText() { return this.quest ? this.level.quests?.[this.quest]?.text ?? this.quest : null }
+
+  // --- hints: [{id, when, who, tiers: [t1, t2, t3]}], first match wins; each request goes one tier deeper
+  hint() {
+    const h = (this.level.hints ?? []).find(x => test(x.when, this.world))
+    if (!h) { this.speak([{ who: 'nib', text: 'Nothing is stuck. Have a look around.' }], { replace: true }); return null }
+    const i = Math.min(this.hintAt[h.id] ?? 0, h.tiers.length - 1)
+    this.hintAt[h.id] = i + 1
+    const line = { who: h.who ?? 'nib', text: h.tiers[i], hint: i + 1, of: h.tiers.length }
+    this.speak([line], { replace: true })
+    return line
+  }
+  /** Called after each command. Repeated failure offers help without giving it. */
+  commandDone(r) {
+    const name = r.command.trim().split(/\s+/)[1] ?? ''
+    if (!r.ok && !r.cancelled) this.fails++
+    else if (r.steps?.length) this.fails = 0
+    this.emit(`${r.ok ? 'ok' : 'error'}:${name}`, r)
+    this.emit('command', r)
+    if (r.steps?.length) this.emit('applied', r)
+    if (this.fails === 4 && this.level.hints) { this.fails = 0; this.speak('sys.nib.offer_hint') }
+  }
+}
+export { ENTITIES }
