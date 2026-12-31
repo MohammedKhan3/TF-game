@@ -172,17 +172,20 @@ resource "aws_s3_bucket" "archive" {
 **Avoid.** "Run it before every plan": only when first used, or when backend, modules or providers change. "It starts or resets the project": it deletes neither configuration nor state. "It checks everything": it does refuse unparseable and some invalid configuration, but `validate` is the check.
 **Safe analogy.** Setting up camp and unpacking tools. **Unsafe.** Creating the world.
 **Evidence.** Re-runs `init` after adding a module or provider, prompted only by Terraform's own error.
-**Journal.** *Before work begins, init makes the directory ready: it connects the place where state is kept, installs modules and providers, and writes the lock file of provider versions. It builds nothing. I run it again when any of those change.*
+**Journal.** *Before work begins, init makes the directory ready: it installs the providers I name, the makers of these parts, and any modules; it connects the place where state is kept and writes the lock file of versions. It builds nothing. I run it again when any of those change.*
 ```hcl
+# A complete file: which provider it needs, and one thing to make.
 terraform {
-  required_version = ">= 1.10"
-
   required_providers {
     random = {
       source  = "hashicorp/random"
       version = "~> 3.6"
     }
   }
+}
+
+resource "random_pet" "name" {
+  length = 2
 }
 ```
 
@@ -594,6 +597,12 @@ Put these in an in-game "How this differs from real Terraform" page, reachable f
 | Readable IDs such as `brg-1` | No notice needed |
 | A checkpoint can reset the world | "Real infrastructure has no reset. Destroyed data is gone." This one matters most |
 | Other operators are scripted | No notice needed |
+| Numbers have about 16 digits; dividing by zero is an error | "Real Terraform calculates with far more digits." |
+| Of several syntax errors in a file only the first is reported; `init` prints structural errors once | Say so |
+| `-auto-approve` prints plan warnings before the work; `-target` has no "Applied changes may be incomplete" warning; `destroy -target` prints outputs and a targeted destroy refreshes only its targets (K1 to K3 of the first review) | Say so |
+| Help texts and the `-json` records are shorter; `terraform console EXPR` is an addition | Say so |
+
+The player reads these in `src/content/differences.js`. `node tools/differential.mjs` compares the simulator with the real CLI on several hundred scenarios and fails on any difference that is not listed there as disclosed.
 
 Not acceptable even with a notice: invented flags or commands, success without a real evaluation, `y` accepted as approval, rollback on failure, drift that repairs itself, destroy without a warning.
 

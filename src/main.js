@@ -12,7 +12,7 @@ const boot = () => {
     step(ms) { for (let t = ms / 1000; t > 1e-6; t -= 1 / 60) game.update(Math.min(t, 1 / 60)); game.tick(0) },
     /** Opens a chapter in the GAME_DESIGN.md 6.2 format. */
     addLevel: (def, layout) => game.addLevel(def, layout),
-    manual(on) { game.manual = on; game.last = performance.now() },
+    manual(on) { game.manual = on; game.stamp = performance.now() },
     start(id, o = { fresh: true }) { while (game.ui.stack.length) game.ui.pop(); game.startLevel(id, o) },
   }
   document.documentElement.dataset.ready = 'true'

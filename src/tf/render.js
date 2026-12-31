@@ -1,5 +1,5 @@
 // Human readable output: plan diffs, `terraform show`, and output values. Works on Val trees.
-import { equal, fromJS, isPrim, kind, mark, numToString, object, tuple, UNK } from './types.js'
+import { equal, fromJS, isPrim, kind, mark, numToString, object, tuple, typeName, UNK } from './types.js'
 
 const IDENT = /^[\p{L}_][\p{L}\p{N}_-]*$/u
 export const attrName = k => (IDENT.test(k) ? k : JSON.stringify(k))
@@ -108,7 +108,9 @@ export function render(d, indent, o) {
     case 'typechange': return `${render(d.before, indent, { ...o, noNull: true })} -> ${render(d.after, indent, o)}${force(d)}`
     case 'json': {
       const s = d.inner.act === 'update' ? sym('update', o) : sym('noop', o)
-      return `jsonencode(${force(d)}\n${pad(indent + 1)}${s}${render(d.inner, indent + 1, { ...o, noNull: true })}\n${pad(indent)}${sym('noop', o)})${nullSuffix(d, o)}`
+      const inner = render(d.inner, indent + 1, { ...o, noNull: true })
+      if (!inner.includes('\n')) return `jsonencode(${inner})${force(d)}`
+      return `jsonencode(${force(d)}\n${pad(indent + 1)}${s}${inner}\n${pad(indent)}${sym('noop', o)})${nullSuffix(d, o)}`
     }
     case 'prim': return renderPrim(d, indent, o)
     case 'list': case 'set': return renderList(d, indent, o)
@@ -195,9 +197,9 @@ export function formatValue(v, indent = 0) {
   if (v.s) return '(sensitive value)'
   if (v.v === UNK) return '(known after apply)'
   const k = kind(v.t)
-  if (v.v === null) return k === 'dynamic' || indent ? 'null' : isPrim(v.t) ? `to${v.t}(null)` : 'null'
+  if (v.v === null) return k === 'dynamic' ? 'null' : isPrim(v.t) ? `to${v.t}(null)` : `null /* ${typeName(v.t)} */`
   if (k === 'string') {
-    if (v.v.includes('\n')) return indent ? `<<-EOT\n${v.v.replace(/\n$/, '').split('\n').map(l => `${' '.repeat(indent)}${l}\n`).join('')}${' '.repeat(indent)}EOT` : `<<EOT\n${v.v.replace(/\n?$/, '\n')}EOT`
+    if (v.v.includes('\n')) return indent ? `<<-EOT\n${v.v.split('\n').map(l => `${' '.repeat(indent)}${l}\n`).join('')}${' '.repeat(indent)}EOT` : `<<EOT\n${v.v}\nEOT`
     return JSON.stringify(v.v)
   }
   if (isPrim(v.t)) return primText(v)

@@ -245,19 +245,22 @@ export class Socket {
     }
     const text = [`${GLYPH[G.kind]} ${G.address ?? this.type}`, ...rows.slice(0, 2)]
     const s = 1 / Math.min(1, zoom)
+    const ring = b?.geo.ring
+    const beside = ring && this.def.mount !== 'great'
     g.save()
     g.globalAlpha *= k
-    g.translate(at.x, at.y)
-    g.scale(s, s)
     g.font = '600 11px ui-monospace, Menlo, Consolas, monospace'
     const w = Math.max(...text.map(x => g.measureText(x).width)) + 18
     const h = text.length * 15 + 9
+    // A lamp's ghost is a circle full of marks: its label stands outside.
+    if (beside) g.translate(ring.x + ring.r + (w / 2 + 12) * s, ring.y + h / 2 * s); else g.translate(at.x, at.y)
+    g.scale(s, s)
     g.fillStyle = 'rgba(5,12,18,.82)'; rr(g, -w / 2, -h, w, h, 3); g.fill()
     g.strokeStyle = alpha(c, 0.8); g.lineWidth = 1; g.stroke()
     g.fillStyle = c; g.fillRect(-w / 2, -h, 3, h)
     g.textAlign = 'left'
     text.forEach((x, i) => { g.fillStyle = i ? '#dfeaf0' : c; g.fillText(x, -w / 2 + 10, -h + 16 + i * 15) })
-    g.strokeStyle = alpha(c, 0.55); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 12); g.stroke()
+    if (!beside) { g.strokeStyle = alpha(c, 0.55); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 12); g.stroke() }
     g.restore()
     // A ruler, one mark per tile, where length matters.
     const tk = b?.geo.ticks

@@ -60,7 +60,7 @@ export class Hints {
     const { d } = this
     const say = line => { d.speak([line], { replace: true }); return line }
     // What the terminal just said beats anything Nib could say.
-    const err = d.game.last
+    const err = d.game.lastRun
     const at = !this.pointed && err && !err.ok && err.where
     if (at) { this.pointed = true; d.game.ui.slate.goto(at.file, at.line); return say({ who: 'nib', text: `Down here. Line ${at.line} of ${at.file}. It says what it minds.`, mood: 'alert' }) }
     const h = this.current

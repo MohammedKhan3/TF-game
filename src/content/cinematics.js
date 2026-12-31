@@ -1,6 +1,6 @@
 // Scripted canvas scenes. A cinematic is {id, shots: [{caption?, who?, dur, draw(g, w, h, t, k)}]}; t = seconds in the shot, k = 0..1.
 // Level files may bring their own through `cinematics`.
-import { TAU, alpha, clamp, dot, easeOut, fractal, glow, line, linear, mix, poly, rng, smooth } from '../engine/util.js'
+import { TAU, alpha, clamp, dot, easeOut, fractal, glow, line, linear, mix, poly, radial, rng, smooth } from '../engine/util.js'
 
 const INK = '#070a12'
 const ridge = fractal('cine', { base: 5, octaves: 5, ridged: true })
@@ -24,6 +24,58 @@ function terraces(g, w, h, t, on) {
   P.forEach((p, i) => { if (p.k < 0.5) { if (i) span(P[i - 1], p); post(p, i) } })
   land(g, w, h, h * 0.86, h * 0.26, ridge2, '#0b121f')
   P.forEach((p, i) => { if (p.k >= 0.5) { span(P[i - 1], p); post(p, i) } })
+}
+/** The Caretaker's hand on the blanket: linen sleeve (the shirt they sit up in), wrist, palm down; the fingers stir one after another. */
+function wakingHand(g, w, h, t, k) {
+  const m = smooth((k - 0.3) * 2.2)
+  const u = h / 540
+  // Mattress, blanket, the rail of the cot against the window light
+  g.fillStyle = '#0a0e16'; g.fillRect(0, h * 0.8, w, h)
+  g.fillStyle = linear(g, 0, h * 0.62, 0, h * 0.92, ['#5b2f2a', '#2a1618']); g.beginPath(); g.moveTo(0, h * 0.7); g.bezierCurveTo(w * 0.16, h * 0.63, w * 0.3, h * 0.72, w * 0.46, h * 0.7); g.bezierCurveTo(w * 0.6, h * 0.685, w * 0.72, h * 0.71, w * 0.8, h * 0.74); g.lineTo(w * 0.83, h); g.lineTo(0, h); g.fill()
+  g.strokeStyle = 'rgba(10,6,10,.45)'; g.lineWidth = 3 * u; for (const [x, y, d] of [[0.1, 0.72, 0.06], [0.3, 0.76, -0.05], [0.52, 0.75, 0.05], [0.68, 0.76, -0.03]]) { g.beginPath(); g.moveTo(w * x, h * y); g.quadraticCurveTo(w * (x + d), h * 0.86, w * (x + d * 0.4), h); g.stroke() }
+  g.strokeStyle = 'rgba(243,227,194,.16)'; g.lineWidth = 1.6 * u; g.beginPath(); g.moveTo(0, h * 0.7); g.bezierCurveTo(w * 0.16, h * 0.63, w * 0.3, h * 0.72, w * 0.46, h * 0.7); g.bezierCurveTo(w * 0.6, h * 0.685, w * 0.72, h * 0.71, w * 0.8, h * 0.74); g.stroke()
+  g.save(); g.translate(w * 0.5, h * 0.66); g.scale(1.5 * u, 1.5 * u); g.rotate(0.05)
+  g.lineJoin = g.lineCap = 'round'
+  g.fillStyle = 'rgba(5,4,8,.4)'; g.beginPath(); g.ellipse(-30, 22, 170, 9, 0, 0, TAU); g.fill()
+  const SKIN = ['#c99a7c', '#8d5f4a']
+  // Fingers, far to near. Each has two joints; waking lifts them in turn.
+  const finger = (x, y, a, l1, l2, th, i) => {
+    const lift = m * (0.16 + 0.2 * Math.max(0, Math.sin(t * 2.6 - i * 0.75)))
+    const x1 = x + Math.cos(a - lift) * l1; const y1 = y + Math.sin(a - lift) * l1
+    const b = a + 0.5 + lift * 0.9
+    const x2 = x1 + Math.cos(b) * l2; const y2 = y1 + Math.sin(b) * l2
+    for (const [c, e] of [['#2b1712', 2.4], [mix(SKIN[1], SKIN[0], 0.35 + i * 0.2), 0]]) { g.strokeStyle = c; g.lineWidth = th + e; g.beginPath(); g.moveTo(x, y); g.lineTo(x1, y1); g.lineTo(x2, y2); g.stroke() }
+    g.strokeStyle = 'rgba(255,226,190,.35)'; g.lineWidth = 1.4; line(g, x + 3, y - th * 0.3, x1 - 1, y1 - th * 0.32)
+  }
+  finger(24, -7, -0.16, 25, 20, 8, 0)
+  finger(28, -4, -0.05, 29, 22, 8.6, 1)
+  finger(28, 1, 0.06, 28, 21, 8.8, 2)
+  // Back of the hand
+  const palm = () => { g.beginPath(); g.moveTo(-22, -9); g.bezierCurveTo(-8, -17, 16, -19, 31, -11); g.bezierCurveTo(38, -4, 36, 9, 26, 13); g.bezierCurveTo(8, 17, -10, 15, -22, 12); g.closePath() }
+  palm(); g.fillStyle = linear(g, 0, -17, 0, 16, SKIN); g.fill(); g.strokeStyle = '#2b1712'; g.lineWidth = 1.3; g.stroke()
+  g.strokeStyle = 'rgba(90,50,36,.5)'; g.lineWidth = 1.2; for (const [y0, y1] of [[-8, -9], [-3, -3], [3, 4]]) { g.beginPath(); g.moveTo(-4, y0); g.quadraticCurveTo(12, y0 - 2, 25, y1); g.stroke() }
+  finger(25, 8, 0.16, 21, 16, 8, 3)
+  // Thumb, folded under towards us
+  const a = 0.5 - m * 0.22; const tx = 2 + Math.cos(a) * 24; const ty = 10 + Math.sin(a) * 15
+  for (const [c, e] of [['#2b1712', 2.4], [SKIN[0], 0]]) { g.strokeStyle = c; g.lineWidth = 10 + e; g.beginPath(); g.moveTo(-6, 7); g.lineTo(tx - 8, ty - 1); g.lineTo(tx + 10, ty); g.stroke() }
+  // Linen sleeve and cuff
+  g.beginPath(); g.moveTo(-300, -18); g.bezierCurveTo(-210, -44, -90, -34, -18, -18); g.quadraticCurveTo(-10, 0, -18, 19); g.bezierCurveTo(-90, 30, -210, 34, -300, 40); g.closePath(); g.fillStyle = linear(g, 0, -40, 0, 36, ['#c3c9d3', '#8a92a3', '#4a5164']); g.fill(); g.strokeStyle = '#1c2130'; g.lineWidth = 1.6; g.stroke()
+  g.strokeStyle = 'rgba(40,46,64,.5)'; g.lineWidth = 2; for (const [x, d] of [[-66, 9], [-104, -12], [-150, 14], [-196, -10]]) { g.beginPath(); g.moveTo(x, -31); g.quadraticCurveTo(x + d, 0, x + d * 0.3, 27); g.stroke() }
+  g.beginPath(); g.moveTo(-34, -23); g.quadraticCurveTo(-24, 0, -34, 23); g.lineTo(-17, 20); g.quadraticCurveTo(-8, 0, -17, -19); g.closePath(); g.fillStyle = linear(g, 0, -22, 0, 22, ['#dfe3ea', '#6d7588']); g.fill(); g.stroke()
+  g.restore()
+}
+/** The Reach through the old telescope, every lamp out. */
+function throughScope(g, w, h, t, k, pan) {
+  g.fillStyle = '#04060a'; g.fillRect(0, 0, w, h)
+  const R = h * 0.4; const x = w / 2 + Math.sin(t * 0.8) * 3; const y = h * 0.47 + Math.sin(t * 1.1) * 2
+  g.save(); g.beginPath(); g.arc(x, y, R, 0, TAU); g.clip()
+  const z = 2.1; const P = lampPoints(w, h)[pan]
+  const next = lampPoints(w, h)[pan + 2]; const q = smooth(k); const cx = P.x + (next.x - P.x) * q; const cy = P.y + (next.y - P.y) * q - 20
+  g.translate(x - cx * z, y - cy * z); g.scale(z, z); terraces(g, w, h, t, () => 0)
+  g.restore()
+  g.fillStyle = radial(g, x, y, R, [[0, 'rgba(4,6,10,0)'], [0.72, 'rgba(4,6,10,0)'], [1, 'rgba(4,6,10,.92)']]); g.beginPath(); g.arc(x, y, R + 1, 0, TAU); g.fill()
+  g.strokeStyle = '#6b4a22'; g.lineWidth = 9; g.beginPath(); g.arc(x, y, R + 4, 0, TAU); g.stroke(); g.strokeStyle = 'rgba(243,205,140,.7)'; g.lineWidth = 1.4; g.beginPath(); g.arc(x, y, R + 7, 3.4, 5.2); g.stroke()
+  g.strokeStyle = 'rgba(243,227,194,.28)'; g.lineWidth = 1; line(g, x - R * 0.12, y, x + R * 0.12, y); line(g, x, y - R * 0.12, x, y + R * 0.12)
 }
 const CODE = ['resource "reach_bridge" "gorge" {', '  site   = "outpost-gorge"', '  length = 12', '}']
 
@@ -70,16 +122,16 @@ export const CINEMATICS = {
     { caption: 'Eleven years later, something finished.', dur: 5.4, draw(g, w, h, t, k) {
       g.fillStyle = '#05070c'; g.fillRect(0, 0, w, h)
       g.save(); g.globalCompositeOperation = 'lighter'; glow(g, w * 0.7, h * 0.36, 300, '#4fe3d0', 0.3 * (1 - k * 0.4)); glow(g, w * 0.34, h * 0.4, 330, '#e8a23d', 0.34 * smooth(k * 1.6)); g.restore()
-      g.fillStyle = '#7ff0e0'; g.font = '600 13px ui-monospace, Menlo, monospace'; g.textAlign = 'center'; g.fillText('Apply complete! Resources: 1 added'.slice(0, Math.floor(t * 22)), w * 0.7, h * 0.36)
-      g.fillStyle = '#0d121b'; g.beginPath(); g.moveTo(0, h * 0.72); g.bezierCurveTo(w * 0.25, h * 0.64, w * 0.5, h * 0.7, w * 0.72, h * 0.72); g.lineTo(w * 0.76, h); g.lineTo(0, h); g.fill()
-      const m = smooth((k - 0.35) * 2)
-      g.save(); g.translate(w * 0.5 + m * 26, h * 0.685 - m * 6); g.rotate(-0.06 - m * 0.05)
-      g.fillStyle = linear(g, -190, 0, 20, 0, ['#5a3516', '#c8862f']); g.beginPath(); g.moveTo(-230, 26); g.quadraticCurveTo(-120, -34, 0, -17); g.quadraticCurveTo(14, 2, 2, 18); g.quadraticCurveTo(-100, 34, -230, 44); g.fill()
-      g.fillStyle = '#b98f74'; for (let i = 0; i < 4; i++) { g.save(); g.translate(8, -10 + i * 7.4); g.rotate((i - 1.5) * 0.07 + Math.sin(t * 2.2 + i * 0.7) * 0.09 * m); g.beginPath(); g.roundRect(-8, -3.4, 44 - Math.abs(i - 1.4) * 5, 6.6, 3.3); g.fill(); g.restore() }
-      g.restore()
+      g.fillStyle = '#7ff0e0'; g.font = '600 13px ui-monospace, Menlo, monospace'; g.textAlign = 'center'; g.fillText('Apply complete!'.slice(0, Math.floor(t * 18)), w * 0.7, h * 0.36)
+      wakingHand(g, w, h, t, k)
     } },
   ] },
+  // The old telescope on the watch ledge.
+  scope: { id: 'scope', shots: [
+    { who: 'nib', caption: 'Every one of those was lit. I still count them. Habit.', dur: 4.6, draw(g, w, h, t, k) { throughScope(g, w, h, t, k, 7) } },
+    { who: 'nib', caption: 'None. Still none.', dur: 3.8, draw(g, w, h, t, k) { throughScope(g, w, h, t, k, 4) } },
+  ] },
   // After chapter 1: the same ridge as in the opening. One lamp burns, the nearest; the others stay dark.
-  'lone-lamp': { id: 'lone-lamp', mood: { density: 0.08, bright: 0.15 }, shots: [{ dur: 7, draw(g, w, h, t, k) { g.save(); const z = 1.5 - 0.5 * smooth(k * 1.15); const P = lampPoints(w, h).at(-1); g.translate(P.x * (1 - z), P.y * (1 - z)); g.scale(z, z); terraces(g, w, h, t, i => (i === 12 ? 1 : 0)); g.restore() } }] },
+  'lone-lamp': { id: 'lone-lamp', firm: true, mood: { density: 0.08, bright: 0.15 }, shots: [{ dur: 7, draw(g, w, h, t, k) { g.save(); const z = 1.5 - 0.5 * smooth(k * 1.15); const P = lampPoints(w, h).at(-1); g.translate(P.x * (1 - z), P.y * (1 - z)); g.scale(z, z); terraces(g, w, h, t, i => (i === 12 ? 1 : 0)); g.restore() } }] },
 }
 export { INK }

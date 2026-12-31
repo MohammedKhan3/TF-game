@@ -138,20 +138,54 @@ const FEATURES = {
     g.beginPath(); g.arc(x, y - h - 16 * s, 16 * s, 0.6, TAU - 0.4); g.stroke()
   },
 }
+/** One large thing on the horizon that tells the traveller where they are. */
+const LANDMARK = {
+  aqueduct(g, x, y, ground, th) { // eleven arches, and one that is gone
+    const S = 58
+    for (let i = 0; i <= 11; i++) {
+      const px = x + i * S
+      const foot = ground(px) + 30
+      const w = i % 4 ? 8 : 12
+      g.fillRect(px - w / 2, y + 4, w, Math.max(20, foot - y))
+      g.fillRect(px - w / 2 - 3, y + 32, w + 6, 4)
+      if (i === 11 || i === 7) { if (i === 7) { g.fillRect(px, y, 13, 9); g.fillRect(px, y + 9, 7, 6) } continue }
+      if (i === 6) { /* the last whole arch before the gap */ }
+      g.beginPath(); g.moveTo(px, y); g.lineTo(px + S, y); g.lineTo(px + S, y + 34); g.arc(px + S / 2, y + 36, S / 2 - 5, 0, Math.PI, true); g.lineTo(px, y + 34); g.closePath(); g.fill()
+      g.fillRect(px, y - 5, S, 3)
+      for (let q = 6; q < S; q += 13) g.fillRect(px + q, y - 4, 2, 5)
+    }
+    g.fillRect(x + 8 * S - 11, y, 11, 8)
+    // Light on the parapet
+    g.fillStyle = alpha(mix(th.sky.at(-1), '#ffffff', 0.2), 0.4)
+    g.fillRect(x, y - 5.6, S * 7 + 12, 1); g.fillRect(x + S * 8 - 10, y - 5.6, S * 3 + 10, 1)
+  },
+}
 const SPACING = { pylons: 190, masts: 62, columns: 124, chimneys: 170, shelves: 96, timbers: 190, towers: 230, ring: 150 }
+
+/** Browsers put off painting a canvas until it is first used. This uses it now, so that the cost falls on the frame that asked for it. */
+let pin = null
+function settle(c) { pin ??= makeCanvas(1, 1).getContext('2d'); pin.drawImage(c, 0, 0, 1, 1, 0, 0, 1, 1) }
 
 export class Backdrop {
   constructor(th, seed = th.name) { this.th = th; this.seed = seed; this.key = ''; this.layers = null; this.t = 0 }
+  /** Paints everything for a screen. When only the sharpness changes, the old pictures stay up while the new ones are painted, a piece each frame. */
   build(vw, vh, scale) {
     const key = `${Math.round(vw)}x${Math.round(vh)}@${scale.toFixed(2)}`
     if (key === this.key) return
     this.key = key
     this.scale = scale
+    const work = this.bake(vw, vh, Math.min(scale, 1.6))
+    const size = `${Math.round(vw)}x${Math.round(vh)}`
+    if (this.sky && this.size === size) { this.work = work; return }
+    this.size = size
+    this.work = work
+    while (this.work) this.piece()
+  }
+  piece() { const r = this.work.next(); if (r.done) { Object.assign(this, r.value); this.work = null } }
+  * bake(vw, vh, k) {
     const th = this.th
-    // Sky
-    const k = this.k = Math.min(scale, 1.6)
-    this.sky = makeCanvas(vw * k, vh * k)
-    const g = this.sky.getContext('2d')
+    const sky = makeCanvas(vw * k, vh * k)
+    const g = sky.getContext('2d')
     g.scale(k, k)
     g.fillStyle = linear(g, 0, 0, 0, vh * (th.indoor ? 0.86 : 0.7), th.sky)
     g.fillRect(0, 0, vw, vh)
@@ -181,10 +215,17 @@ export class Backdrop {
     // High cloud streaks
     for (let i = 0; i < 5; i++) fogBand(g, vw, vh * (0.06 + i * 0.1), vh * 0.14, i % 2 ? th.sky.at(-1) : th.fog, 0.1, i * 317, 2.6 + i * 0.5)
     // Ridges
-    this.layers = LAYERS.map((L, i) => this.ridge(L, i, vh, k))
-    this.fogs = LAYERS.map((L, i) => fogStrip(170 + i * 16, mix(th.fog, th.sky.at(-1), 0.35 - i * 0.08), 2.4 - i * 0.25, k))
-    this.fogs.push(fogStrip(vh * 0.46, th.fog, 3, k))
-    this.near = this.foreground(vh, k)
+    settle(sky)
+    yield
+    const layers = []
+    const fogs = []
+    for (const [i, L] of LAYERS.entries()) { layers.push(this.ridge(L, i, vh, k)); settle(layers[i].c); yield }
+    for (const [i] of LAYERS.entries()) { fogs.push(fogStrip(170 + i * 16, mix(th.fog, th.sky.at(-1), 0.35 - i * 0.08), 2.4 - i * 0.25, k)); yield }
+    fogs.push(fogStrip(vh * 0.46, th.fog, 3, k))
+    yield
+    const near = this.foreground(vh, k)
+    settle(near.c)
+    return { k, sky, layers, fogs, near }
   }
   ridge(L, i, vh, k) {
     const th = this.th
@@ -229,6 +270,7 @@ export class Backdrop {
         }
       }
     }
+    if (th.landmark && i === 1) { const x = PERIOD * 0.36; g.fillStyle = g.strokeStyle = linear(g, 0, top0 - 60, 0, top0 + 150, [mix(col, th.sky.at(-1), 0.12), mix(col, th.fog, 0.2)]); LANDMARK[th.landmark](g, x, top0 + 8, yAt, th) }
     // Body, then darker shapes offset away from the light to leave lit edges.
     g.save()
     shape(0, 0)
@@ -268,7 +310,6 @@ export class Backdrop {
     g.scale(k, k)
     const r = rng(`${this.seed}/near`)
     const blur = 'filter' in g
-    if (blur) g.filter = `blur(${2.2 * k}px)`
     g.fillStyle = g.strokeStyle = th.day ? mix(th.ink, th.fog, 0.35) : th.ink
     g.lineCap = 'round'
     for (let j = 0; j < 9; j++) {
@@ -278,7 +319,13 @@ export class Backdrop {
       curve(g, [[x - w, H + 20], [x - w * 0.6, H - h * 0.5], [x - w * 0.1, H - h], [x + w * 0.4, H - h * 0.7], [x + w, H + 20]], true); g.fill()
       if (th.style === 'rock' || th.style === 'moss') for (let q = 0; q < 16; q++) { const gx = x + r.range(-w * 0.6, w * 0.6); g.lineWidth = r.range(1.5, 3.4); g.beginPath(); g.moveTo(gx, H); g.quadraticCurveTo(gx + r.range(-6, 6), H - h, gx + r.range(-22, 22), H - h - r.range(14, 58)); g.stroke() }
     }
-    return { c, H }
+    if (!blur) return { c, H }
+    // Blurred once, as a whole: a filter on every stroke took half a second.
+    const soft = makeCanvas(PERIOD * k, H * k)
+    const s = soft.getContext('2d')
+    s.filter = `blur(${2.2 * k}px)`
+    s.drawImage(c, 0, 0)
+    return { c: soft, H }
   }
 
   /**
@@ -287,6 +334,7 @@ export class Backdrop {
    */
   draw(g, cam, dt, bounds, quality = 1) {
     this.t += dt
+    if (this.work && (this.turn = !this.turn)) this.piece()
     const { th, k } = this
     const vw = cam.w
     const vh = cam.h
@@ -332,7 +380,7 @@ export class Backdrop {
     const X = this.scale / k
     const W = Math.ceil(cam.w * k)
     const H = Math.ceil(cam.h * k)
-    const low = bounds ? clamp((cam.y + cam.h / cam.zoom - (bounds.y + bounds.h)) * 1.3, -260, 0) : 0
+    const low = bounds ? clamp((cam.y + cam.h / cam.zoom - (bounds.y + bounds.h)) * 0.5, -46, 0) : 0
     const y = Math.round((cam.h - this.near.H + 34 - low) * k)
     g.save()
     g.setTransform(X, 0, 0, X, 0, 0)
@@ -347,6 +395,7 @@ function fogStrip(h, color, scale, k) {
   const tex = fogTint(color)
   const c = makeCanvas(tex.width * scale * k, h * k)
   c.getContext('2d').drawImage(tex, 0, 0, c.width, c.height)
+  settle(c)
   return (g, W, H, y, a, scroll) => {
     if (y >= H || y + c.height <= 0) return
     g.globalAlpha = a

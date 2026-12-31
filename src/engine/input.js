@@ -16,7 +16,7 @@ export class Input {
     this.toggles = {}
     this.queue = []
     this.enabled = true
-    this.lastDevice = 'keyboard'
+    this.lastDevice = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'keyboard'
     this.bind()
     target.addEventListener('keydown', e => { if (!this.capture) return; e.preventDefault(); e.stopImmediatePropagation(); const c = this.capture; this.capture = null; c(e.code) }, { capture: true })
     target.addEventListener('keydown', e => {
@@ -25,7 +25,7 @@ export class Input {
       const t = e.target
       if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
       if (/^(BUTTON|A|SUMMARY)$/.test(t.tagName) && ['Space', 'Enter'].includes(e.code)) return
-      this.lastDevice = 'keyboard'
+      this.lastDevice = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'keyboard'
       // Decided before the press: opening the slate must not type the T that opened it.
       if (this.enabled || a === 'jump') e.preventDefault()
       if (!e.repeat) { this.down[a] = true; this.press(a, e) }

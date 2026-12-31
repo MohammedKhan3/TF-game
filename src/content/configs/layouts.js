@@ -20,8 +20,8 @@ export const layouts = {
       [70, 5, 1, 17], [70, 5, 14, 1], [80, 12, 4, 1], [84, 12, 16, 18], [107, 12, 25, 18], // way-tower, ridge, overlook
     ],
     ledges: [[35, 11, 4], [93, 4, 4]], ladders: [[54, 20, 6]], winds: [[32, 10, 3, 10], [89, 3, 3, 9]],
-    sockets: { 'outpost-gorge': { at: [40, 20] }, 'way-lamp': { at: [77.5, 20] }, 'ridge-step': { at: [100, 12] } },
-    plates: [[78, 23, 2, 'way-lamp'], [74, 20, 2, 'way-lamp'], [78, 17, 2, 'way-lamp'], [75, 14, 2, 'way-lamp']],
+    sockets: { 'outpost-gorge': { at: [40, 20] }, 'way-lamp': { at: [77.5, 20] }, 'ridge-step': { at: [100, 12] }, overlook: { at: [129, 12] } },
+    plates: [[78, 23, 3, 'way-lamp'], [74, 20, 3, 'way-lamp'], [78, 17, 3, 'way-lamp'], [75, 14, 2, 'way-lamp']],
     places: { door: [21, 20], post: [37, 11], edge: [38, 20], landing: [53, 20], yard: [58, 26], loft: [64, 20], tower: [73, 26], ridge: [90, 12], lookout: [95, 4], end: [126, 12] },
     spots: {
       bed: ['look', 4, 20, 'ch1.companion.footprints', 'the cot; footprints in the ash begin here and none lead to it'],
@@ -44,6 +44,7 @@ export const layouts = {
       'ridge-post': ['post', 98, 12, null, 'page `outpost`; survey posts 1 to 7'],
       lookout: ['look', 95, 4, null, 'bench over the whole Reach; optional'],
       'check-end': ['check', 109, 12, null],
+      'overlook-post': ['post', 122, 12, null, 'page `outpost`; the bare post of the great lamp, site `overlook`'],
       end: ['end', 126, 12, 'ch1.companion.end', 'the way-lamp overlook'],
     },
   },

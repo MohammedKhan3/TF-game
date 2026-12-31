@@ -22,7 +22,7 @@ const px = v => v * TILE
 const box = a => { const o = Array.isArray(a) ? { x: a[0], y: a[1], w: a[2], h: a[3], ...a[4] } : { ...a }; for (const k of ['x', 'y', 'w', 'h']) o[k] = px(o[k] ?? 1); return o }
 /** A plate names its lamp and hook: same rule as geometry.js `plateLit`. */
 const lampAt = (w, m) => { const s = w.sockets.find(q => q.type === 'reach_lamp' && q.site === m.site); return !!s?.solid && plateLit(m.x / TILE, m.y / TILE, m.hook, s.real.shape.radius) }
-const TILE_KEYS = ['x', 'y', 'w', 'h', 'x2', 'y2', 'rise', 'len', 'r', 's', 'sag', 'pipe', 'datum']
+const TILE_KEYS = ['x', 'y', 'w', 'h', 'x2', 'y2', 'rise', 'len', 'r', 's', 'sag', 'pipe', 'datum', 'from', 'to']
 
 export class World {
   /** hooks: {sound, emit, run, talk, openSlate, collect, setCheckpoint, onFall, ctx} supplied by the game. */
@@ -64,7 +64,7 @@ export class World {
     for (const e of level.entities ?? []) if (e.floor) this.edges = layFloor(this.edges, box(e), e.floor)
     this.waterZones = (level.waters ?? []).map(box)
     this.windZones = (level.winds ?? []).map(a => ({ ...box(a), vx: a.vx ?? a[4]?.vx ?? 0, vy: a.vy ?? a[4]?.vy ?? 0 })) // sail: only while jump is held (needs: flag)
-    this.moss = (level.moss ?? []).flatMap(a => { const b = box(a); const out = []; for (let y = b.y; y < b.y + b.h; y += TILE) for (let x = b.x; x < b.x + b.w; x += TILE) out.push({ x, y, w: TILE, h: b.ledge ? 8 : TILE, k: 0, on: false, surface: 'grass', oneWay: !!b.ledge, site: b.site, hook: b.hook }); return out })
+    this.moss = (level.moss ?? []).flatMap(a => { const b = box(a); const out = []; for (let y = b.y; y < b.y + b.h; y += TILE) for (let x = b.x; x < b.x + b.w; x += TILE) out.push({ x, y, w: TILE, h: b.ledge ? 8 : TILE, k: 0, on: false, surface: 'grass', oneWay: !!b.ledge, grab: !!b.ledge, site: b.site, hook: b.hook }); return out })
     this.jumps = 0
     this.pace = 1
     this.dark = null
@@ -337,17 +337,17 @@ export class World {
   }
 
   // --- static chunks: walls and decor behind, terrain in front of them
-  resize(vw, vh, scale) { this.camera.w = vw; this.camera.h = vh; if (this.scale !== scale) { this.scale = scale; this.chunks.clear() } this.backdrop.build(vw, vh, scale) }
-  chunk(cx, cy) {
+  resize(vw, vh, scale) { this.camera.w = vw; this.camera.h = vh; if (this.scale !== scale) { this.scale = scale /* chunks of another sharpness are repainted one a frame: see drawChunks */ } this.backdrop.build(vw, vh, scale) }
+  chunk(cx, cy, again = false) {
     const key = `${cx},${cy}`
     let c = this.chunks.get(key)
-    if (!c) {
-      const k = Math.min(this.scale ?? 1, 2)
+    const k = Math.min(this.scale ?? 1, 2)
+    if (!c || again) {
       const area = { x: cx * CHUNK, y: cy * CHUNK, w: CHUNK, h: CHUNK }
       const wide = { x: area.x - 24, y: area.y - 40, w: CHUNK + 48, h: CHUNK + 80 }
       const props = this.bakedDecor.filter(d => overlap(wide, this.propBox(d)))
       const any = props.length || this.solidList.some(s => !s.hidden && overlap(wide, s)) || this.oneWays.some(s => overlap(wide, { ...s, h: 26 })) || this.ladders.some(s => overlap(wide, s))
-      c = { empty: !any }
+      c = { empty: !any, k }
       if (any) {
         c.c = makeCanvas((CHUNK + 1) * k, (CHUNK + 1) * k)
         const g = c.c.getContext('2d')
@@ -371,10 +371,13 @@ export class World {
     const k = Math.min(this.scale, 2)
     const flat = Math.abs(cam.zoom - 1) < 0.002 && k === this.scale
     if (flat) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0) }
+    let budget = 1
     for (const [cx, cy] of this.visible(view)) {
-      const { c, empty } = this.chunk(cx, cy)
+      let q = this.chunk(cx, cy)
+      if (!q.empty && q.k !== k && budget-- > 0) q = this.chunk(cx, cy, true)
+      const { c, empty } = q
       if (empty) continue
-      if (flat) g.drawImage(c, Math.round((cx * CHUNK - cam.x) * k), Math.round((cy * CHUNK - cam.y) * k)); else g.drawImage(c, cx * CHUNK, cy * CHUNK, CHUNK + 1, CHUNK + 1)
+      if (flat && q.k !== k) g.drawImage(c, Math.round((cx * CHUNK - cam.x) * k), Math.round((cy * CHUNK - cam.y) * k), (CHUNK + 1) * k, (CHUNK + 1) * k); else if (flat) g.drawImage(c, Math.round((cx * CHUNK - cam.x) * k), Math.round((cy * CHUNK - cam.y) * k)); else g.drawImage(c, cx * CHUNK, cy * CHUNK, CHUNK + 1, CHUNK + 1)
     }
     if (flat) g.restore()
   }
@@ -401,7 +404,7 @@ export class World {
     const view = cam.view
     this.chunkUse++
     this.backdrop.draw(g, cam, dt, this.bounds)
-    if (this.weather) this.weather.draw(g, cam, false)
+    if (this.weather) this.outdoors(g, cam, () => this.weather.draw(g, cam, false))
     g.save()
     g.scale(cam.zoom, cam.zoom)
     g.translate(-cam.x, -cam.y)
@@ -434,7 +437,7 @@ export class World {
     for (const e of this.entities) { const H = ENTITIES[e.type]; if (H.hidden?.(e, this)) continue; const l = H.light?.(e, this); if (l) L.add(l); if (H.lights) for (const q of H.lights(e, this)) L.add(q) }
     if (this.nib.visible) L.add(this.nib.light())
     L.add({ x, y: y - 24, r: 120, color: '#9fb4d0', power: 0.42, glow: 0 })
-    if (this.moss.some(m => m.k > 0.05)) for (const m of this.moss) if (m.k > 0.05 && (m.x / 32 + m.y / 32) % 3 < 1) L.add({ x: m.x + 16, y: m.y + 10, r: 64, color: '#7fe0a0', power: 0.5 * m.k, glow: 0.5 })
+    for (const l of this.shelves) if (l.k > 0.05) L.add({ x: l.x + l.w / 2, y: l.y + 8, r: 54 + l.w * 0.4, color: '#e6c98a', power: 0.42 * l.k, glow: 0.35 })
     this.dark = damp(this.dark ?? this.zoneDark(), this.zoneDark(), 1.6, dt)
     L.draw(g, cam, this.dark, th.dark, this.scale)
 
@@ -443,13 +446,15 @@ export class World {
     g.scale(cam.zoom, cam.zoom)
     g.translate(-cam.x, -cam.y)
     for (const s of this.sockets) if (s.ghost && near(s.bounds(), 200)) { g.globalAlpha = this.stale ? 0.4 : 1; s.drawGhost(g, th, t, cam.zoom, !ui.reduced); g.globalAlpha = 1 }
+    for (const d of this.liveDecor) if (PROPS[d.type].glint && d.shown !== false && near(this.propBox(d), 60)) { g.save(); PROPS[d.type].glint(g, d, th, t, this); g.restore() }
+    for (const s of this.sockets) if (s.ghost && s.type === 'reach_lamp') this.drawReach(g, s, cam.zoom)
     for (const r of this.reads) readRing(g, r.at?.x ?? this.nib.x, r.at?.y ?? this.nib.y, r.t, !ui.reduced)
     this.bursts.draw(g, true)
     if (this.ruler) this.drawMeasure(g, this.ruler)
     if (ui.slate) { g.save(); g.globalCompositeOperation = 'lighter'; slateGlow(g, x + p.face * 13, y - 26, 1); g.restore() }
     g.restore()
-    if (this.weather) this.weather.draw(g, cam, true)
-    this.backdrop.front(g, cam, this.bounds)
+    if (this.weather) this.outdoors(g, cam, () => this.weather.draw(g, cam, true))
+    if (!ui.covered) this.backdrop.front(g, cam, this.bounds)
     if (this.chunks.size > 60) for (const [k, c] of this.chunks) if (this.chunkUse - c.used > 600) this.chunks.delete(k)
   }
   /** Spends spare time painting chunks that will be needed soon. */
@@ -467,22 +472,90 @@ export class World {
     for (let i = 0; i < 9; i++) { const len = 26 + (i * 17) % 34; const sp = 150 + (i * 37) % 90; if (up) { const yy = z.y + z.h - ((this.t * sp + i * 97) % (z.h + len)); const xx = z.x + ((i + 0.5) / 9) * z.w; g.beginPath(); g.moveTo(xx, yy + len); g.quadraticCurveTo(xx + 5 * Math.sin(this.t * 2 + i), yy + len / 2, xx, yy); g.stroke() } else { const xx = z.x + ((this.t * sp * Math.sign(z.vx) + i * 97) % (z.w + len) + z.w + len) % (z.w + len) - len; const yy = z.y + ((i + 0.5) / 9) * z.h; g.beginPath(); g.moveTo(xx, yy); g.lineTo(xx + len, yy); g.stroke() } }
     g.restore()
   }
+  /** Moss tiles side by side, seen as one ledge. Rebuilt when a tile changes. */
+  get shelves() {
+    const key = this.moss.map(m => (m.on ? 1 : 0)).join('')
+    if (key !== this.shelfKey) {
+      this.shelfKey = key
+      this.shelfList = []
+      for (const m of [...this.moss].sort((a, b) => a.y - b.y || a.x - b.x)) { const l = this.shelfList.at(-1); if (l && l.y === m.y && l.x + l.w === m.x && l.tiles[0].on === m.on) { l.w += m.w; l.tiles.push(m) } else this.shelfList.push({ x: m.x, y: m.y, w: m.w, h: 24, tiles: [m], get k() { return this.tiles[0].k } }) }
+    }
+    return this.shelfList
+  }
+  /** Shelf moss: a sagging grey curtain in the dark; in lamp light it draws itself up into a firm ledge with a warm edge. */
   drawMoss(g, near) {
     const { th, t } = this
-    for (const m of this.moss) {
-      if (!near(m)) continue
-      const r = rng(m.x * 7 + m.y)
-      const c = mix(mix(th.ground.top, '#6f8f86', 0.6), '#4fbf86', m.k)
-      g.globalAlpha = 0.6 + 0.4 * m.k
-      g.fillStyle = linear(g, 0, m.y, 0, m.y + 32, [mix(c, '#d8ffd0', 0.35 * m.k), shade(c, -0.45)])
-      g.beginPath(); g.moveTo(m.x, m.y + 2); for (let i = 0; i <= 4; i++) g.lineTo(m.x + i * 8, m.y + (i % 2) * 1.5 * (1 - m.k)); g.lineTo(m.x + 32, m.y + 20 + r() * 8); g.quadraticCurveTo(m.x + 16, m.y + 34, m.x, m.y + 20 + r() * 8); g.closePath(); g.fill()
-      g.strokeStyle = alpha(mix(th.ground.top, '#c8ffd0', m.k), 0.4 + 0.6 * m.k); g.lineWidth = 1.2
-      for (let i = 0; i < 5; i++) { const x = m.x + 3 + r() * 26; const h = 3 + r() * 7 * (0.5 + m.k); g.beginPath(); g.moveTo(x, m.y + 1); g.lineTo(x + Math.sin(t * 1.6 + x) * 1.6, m.y - h); g.stroke() }
-      if (!m.k || m.k < 0.5) { g.setLineDash([2, 5]); g.strokeStyle = alpha(th.pale, 0.8); g.strokeRect(m.x + 1, m.y + 1, 30, 26); g.setLineDash([]) }
+    for (const l of this.shelves) {
+      if (!near(l)) continue
+      const { x, y, w, k } = l
+      const r = rng(x * 7 + y)
+      const soft = 1 - k
+      const body = mix(mix(th.ground.top, th.ground.base, 0.55), '#8b8f5e', k * 0.85)
+      const sag = i => soft * Math.sin(i * Math.PI) * 7
+      g.globalAlpha = 0.62 + 0.38 * k
+      // Hanging strands, longer when limp
+      g.lineCap = 'round'
+      for (let i = 0; i < w / 5; i++) { const u = (i + r()) / (w / 5); const px = x + u * w; const len = r.range(8, 20) + soft * r.range(4, 16); g.strokeStyle = mix(body, th.ground.deep, r.range(0.25, 0.65)); g.lineWidth = r.range(1.2, 2.6); g.beginPath(); g.moveTo(px, y + 5 + sag(u)); g.quadraticCurveTo(px + Math.sin(t * 0.9 + i) * 1.5, y + 8 + len * 0.6, px + Math.sin(t * 0.9 + i * 1.7) * (2 + soft * 2), y + 6 + len + sag(u)); g.stroke() }
+      // Cushion
+      g.fillStyle = linear(g, 0, y, 0, y + 16, [mix(body, '#f0dca0', 0.3 * k), shade(body, -0.5)])
+      g.beginPath(); g.moveTo(x - 2 * k, y + 2)
+      const n = Math.round(w / 8)
+      for (let i = 0; i <= n; i++) { const u = i / n; g.lineTo(x + u * w, y + sag(u) + soft * (i % 2) * 2) }
+      g.lineTo(x + w + 2 * k, y + 2)
+      for (let i = n; i >= 0; i--) { const u = i / n; g.quadraticCurveTo(x + (u + 0.5 / n) * w, y + 15 + sag(u) + r() * 4, x + u * w, y + 11 + sag(u)) }
+      g.closePath(); g.fill()
+      for (let i = 0; i < w / 7; i++) { const u = r(); const px = x + u * w; const h = r.range(2, 6) * (0.4 + k); g.strokeStyle = alpha(mix(body, '#f3e3c2', 0.35 + 0.3 * k), 0.55 + 0.4 * k); g.lineWidth = 1.1; g.beginPath(); g.moveTo(px, y + 1 + sag(u)); g.lineTo(px + Math.sin(t * 1.6 + px) * 1.3, y - h + sag(u)); g.stroke() }
+      if (k > 0.04) { g.globalAlpha = k; g.fillStyle = alpha('#ffe2a0', 0.95); g.fillRect(x, y - 0.4, w, 1.8); for (let i = 0; i < w / 16; i++) { const px = x + 6 + r() * (w - 12); g.fillStyle = alpha('#fff0c4', 0.5 + 0.5 * Math.sin(t * 2 + px)); g.beginPath(); g.arc(px, y + 6 + r() * 6, 1.1, 0, 7); g.fill() } }
       g.globalAlpha = 1
     }
   }
+  /** What a planned lamp would reach: its circle in tiles, and for every ledge whether it would hold. */
+  drawReach(g, s, zoom) {
+    const G = s.ghost
+    const now = s.real?.geo.ring
+    const next = G.kind === 'delete' ? null : G.after?.geo.ring
+    const c = next ?? now ?? G.before?.geo.ring
+    if (!c) return
+    const k = Math.min(1, G.t * 1.6)
+    const u = 1 / Math.min(1, zoom)
+    const HOLDS = '#7ff0e0'
+    const LIMP = '#ff9d94'
+    g.save(); g.lineCap = 'round'
+    if (now && Math.abs(now.r - (next?.r ?? 0)) > 1) { g.strokeStyle = 'rgba(255,214,140,.55)'; g.lineWidth = 1.4 * u; g.setLineDash([3 * u, 7 * u]); g.beginPath(); g.arc(now.x, now.y, now.r, 0, 7); g.stroke() }
+    if (next) {
+      const R = next.r * (1 - (1 - k) ** 3)
+      g.fillStyle = 'rgba(79,227,208,.075)'; g.beginPath(); g.arc(c.x, c.y, R, 0, 7); g.fill()
+      g.strokeStyle = HOLDS; g.lineWidth = 2.2 * u; g.setLineDash([10 * u, 6 * u]); g.lineDashOffset = -this.t * 9; g.beginPath(); g.arc(c.x, c.y, R, 0, 7); g.stroke(); g.setLineDash([])
+      const tiles = Math.round(next.r / TILE)
+      const d = c.x + next.r > this.bounds.x + this.bounds.w - 8 ? -1 : 1 // the ruler points into the level
+      g.lineWidth = 1.5 * u; g.beginPath(); g.moveTo(c.x, c.y); g.lineTo(c.x + d * R, c.y); g.stroke()
+      for (let i = 1; i <= tiles; i++) { g.beginPath(); g.moveTo(c.x + d * i * TILE, c.y - 4 * u); g.lineTo(c.x + d * i * TILE, c.y + 4 * u); g.stroke() }
+      this.tag(g, c.x, c.y + R + 16 * u, `reaches ${tiles}`, HOLDS, u)
+    }
+    // Ledges that answer to this lamp
+    const list = []
+    for (const m of this.moss) if (m.site === s.site) { const on = !!next && plateLit(m.x / TILE, m.y / TILE, m.hook, next.r / TILE); const l = list.at(-1); if (l && l.y === m.y && l.x + l.w === m.x && l.on === on) l.w += m.w; else list.push({ x: m.x, y: m.y, w: m.w, on }) }
+    g.globalAlpha = k
+    for (const l of list) {
+      const col = l.on ? HOLDS : LIMP
+      g.fillStyle = alpha(col, l.on ? 0.3 : 0.08); g.fillRect(l.x, l.y, l.w, 13)
+      g.strokeStyle = col; g.lineWidth = (l.on ? 2.4 : 1.4) * u; g.setLineDash(l.on ? [] : [4 * u, 5 * u]); g.strokeRect(l.x, l.y, l.w, 13); g.setLineDash([])
+      this.tag(g, l.x + l.w / 2, l.on ? l.y - 7 * u : l.y + 13 + 14 * u, l.on ? '\u2713 holds' : '\u2715 stays soft', col, u)
+    }
+    g.restore()
+  }
+  tag(g, x, y, text, color, u) { g.save(); g.translate(x, y); g.scale(u, u); g.font = '600 11px ui-monospace, Menlo, Consolas, monospace'; g.textAlign = 'center'; const w = g.measureText(text).width + 10; g.fillStyle = 'rgba(5,12,18,.8)'; g.fillRect(-w / 2, -11, w, 15); g.fillStyle = color; g.fillText(text, 0, 0); g.restore() }
+  /** Weather stays out of rooms: everything but the closed ones that are in view. */
+  outdoors(g, cam, draw) {
+    this.rooms ??= this.entities.filter(e => e.type === 'zone' && e.indoor)
+    const v = cam.view
+    const here = this.rooms.filter(r => overlap(v, r))
+    if (!here.length) { draw(); return }
+    g.save(); g.beginPath(); g.rect(0, 0, cam.w, cam.h)
+    for (const r of here) g.rect((r.x - cam.x) * cam.zoom, (r.y - cam.y) * cam.zoom, r.w * cam.zoom, r.h * cam.zoom)
+    g.clip('evenodd'); draw(); g.restore()
+  }
   /** Summary for tests and saves. */
-  summary() { return { player: { x: Math.round(this.player.cx), y: Math.round(this.player.feet), vx: Math.round(this.player.vx), vy: Math.round(this.player.vy), grounded: this.player.grounded, mode: this.player.mode, crouching: this.player.crouching, face: this.player.face }, checkpoint: this.checkpoint.id, sockets: this.sockets.map(s => ({ id: s.id, type: s.type, site: s.site, real: s.real ? s.real.attrs : null, ghost: s.ghost?.kind ?? null, busy: !!s.anim, solid: s.solids.length > 0, box: s.bounds() })), entities: this.entities.map(e => ({ id: e.id, type: e.type, x: Math.round(e.x), y: Math.round(e.y) })), nearest: this.nearest ? this.nearest.id ?? this.nearest.socket?.id : null, busy: !!this.queue } }
+  summary() { return { player: { x: Math.round(this.player.cx), y: Math.round(this.player.feet), vx: Math.round(this.player.vx), vy: Math.round(this.player.vy), grounded: this.player.grounded, mode: this.player.mode, crouching: this.player.crouching, face: this.player.face }, checkpoint: this.checkpoint.id, sockets: this.sockets.map(s => ({ id: s.id, type: s.type, site: s.site, real: s.real ? s.real.attrs : null, ghost: s.ghost?.kind ?? null, busy: !!s.anim, solid: s.solids.length > 0, box: s.bounds() })), entities: this.entities.map(e => ({ id: e.id, type: e.type, x: Math.round(e.x ?? e.solid?.x ?? 0), y: Math.round(e.y ?? e.solid?.y ?? 0) })), nearest: this.nearest ? this.nearest.id ?? this.nearest.socket?.id : null, busy: !!this.queue } }
 }
 export { inside, clamp, glow, EMPTY }

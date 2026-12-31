@@ -7,6 +7,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Workspace } from '../../src/tf/index.js'
+import { digest, normalize, playScenario, simulate, transcript } from '../../tools/normalize.mjs'
+import { scenarios } from '../../tools/differential-scenarios.mjs'
 
 const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../golden')
 const HOLDER = { ID: 'bbbbbbbb-0000-4000-8000-00000000000f', Path: '', Operation: 'OperationTypeApply', Who: 'player@slate', Version: '1.17.3', Created: '2026-01-01 00:00:00.000000000 +0000 UTC', Info: '' }
@@ -25,22 +27,6 @@ function readTree(dir, base = '') {
     else out[base + e.name] = fs.readFileSync(path.join(dir, e.name), 'utf8')
   }
   return out
-}
-const PROGRESS = /^\S+( \(deposed object \w+\))?: (Refreshing state|Creating|Creation|Modifying|Modifications|Destroying|Destruction|Reading|Read)/
-function normalize(text) {
-  const ids = new Map()
-  let s = text.replace(/\x1b\[[0-9;]*m/g, '').replace(/deposed object \w+/g, 'deposed object 0a1b2c3d')
-  const lines = s.split('\n').map(l => l.replace(/\s+$/, ''))
-  const id = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
-  // Sort runs of progress lines by address without ids, then number the ids.
-  const out = []
-  for (let i = 0; i < lines.length;) {
-    let j = i
-    while (j < lines.length && PROGRESS.test(lines[j])) j++
-    if (j > i) { out.push(...lines.slice(i, j).sort((a, b) => (a.replace(id, '') < b.replace(id, '') ? -1 : 1))); i = j } else out.push(lines[i++])
-  }
-  s = out.join('\n').replace(id, m => { if (!ids.has(m)) ids.set(m, `id-${ids.size + 1}`); return ids.get(m) })
-  return s.replace(/\n+(\[exit)/g, '\n$1').trimEnd()
 }
 const quote = a => (/^[\w./=:$-]+$/.test(a) ? a : `'${a}'`)
 
@@ -65,22 +51,15 @@ for (const name of fs.readdirSync(DIR).sort()) {
         phase = want
       }
       const args = step.args.map(a => a.replace('$LOCK_ID', HOLDER.ID))
-      let r = ws.run(`terraform ${args.map(quote).join(' ')} -no-color`)
-      const lines = [...r.lines]
-      const answers = (step.stdin ?? '').split('\n')
-      while (r.prompt) {
-        const p = lines.pop().text
-        r = ws.answer(answers.shift() ?? '')
-        lines.push({ text: p + r.lines[0].text }, ...r.lines.slice(1))
-      }
+      const r = simulate(ws, `terraform ${args.map(quote).join(' ')} -no-color`, step.stdin)
       if (step.args[0] === 'init' && spec.lockHeldBy) {
         const b = ws.backend()
         b.lock = { ...HOLDER, Path: b.type === 'local' ? 'terraform.tfstate' : '' }
       }
-      assert.equal(r.exitCode, step.exit, `exit code of ${step.args.join(' ')}:\n${lines.map(l => l.text).join('\n')}`)
+      assert.equal(r.exit, step.exit, `exit code of ${step.args.join(' ')}:\n${r.text}`)
       if (!step.record) continue
       const allowed = ALLOWED[name]?.[recorded++]
-      got.push(`$ terraform ${step.args.map(quote).join(' ')}\n${allowed ? 'ALLOWED' : lines.map(l => l.text).join('\n')}\n[exit ${r.exitCode}]\n`)
+      got.push(`$ terraform ${step.args.map(quote).join(' ')}\n${allowed ? 'ALLOWED' : r.text}\n[exit ${r.exit}]\n`)
     }
     const blocks = expected.split(/^(?=\$ terraform )/m)
     for (const i of Object.keys(ALLOWED[name] ?? {})) blocks[i] = blocks[i].replace(/^(\$ .*\n)[\s\S]*(?=\[exit)/, '$1ALLOWED\n')
@@ -90,4 +69,24 @@ for (const name of fs.readdirSync(DIR).sort()) {
 test('golden allowances refer to existing cases', () => {
   for (const n of Object.keys(ALLOWED)) assert.ok(fs.existsSync(path.join(DIR, n)), n)
 
+})
+
+// What the real CLI printed for the scenarios of tools/differential-scenarios.mjs, saved by `node tools/differential.mjs --save`.
+const SAVED = JSON.parse(fs.readFileSync(path.join(DIR, 'differential.json'), 'utf8'))
+for (const s of scenarios) {
+  const saved = SAVED[s.name]
+  if (!saved) continue
+  test(`real CLI: ${s.name}`, () => {
+    const got = transcript(s, playScenario(Workspace, s, [...saved.boxed].map(x => x === '1')))
+    if (saved.digest) assert.equal(digest(got), saved.digest, 'run tools/differential.mjs with --show to see the difference')
+    else assert.equal(got, saved.text)
+  })
+}
+test('every scenario is saved or disclosed', () => {
+  const names = new Set(scenarios.map(s => s.name))
+  assert.deepEqual(Object.keys(SAVED).filter(n => !names.has(n)), [])
+  assert.ok(Object.keys(SAVED).length >= 450)
+  // `known` is also set by the tool when only the repetition of structural errors by init differs.
+  const open = scenarios.filter(s => !SAVED[s.name] && !s.known && !s.steps.some(x => /\binit\b/.test(x.run)))
+  assert.deepEqual(open.map(s => s.name), [])
 })

@@ -130,14 +130,34 @@ defineProp('mast', (g, p, th, t, r) => { // living signal mast
   g.fillStyle = th.light; dot(g, p.x, p.y - h - 4, 3)
 }, { h: 260, w: 120, light: (p, th) => (p.lit ? { x: p.x, y: p.y - (p.h ?? 210) - 4, r: 110, color: th.light, power: 0.7 } : null) })
 defineProp('mushrooms', (g, p, th, t) => { for (const [d, h, s] of [[-9, 10, 6], [0, 17, 9], [10, 8, 5]]) { g.strokeStyle = mix(th.pale, th.fog, 0.3); g.lineWidth = 2; line(g, p.x + d, p.y, p.x + d, p.y - h); g.fillStyle = mix(th.ground.top, th.pale, 0.4 + 0.15 * Math.sin(t * 1.3 + d)); g.beginPath(); g.ellipse(p.x + d, p.y - h, s, s * 0.7, 0, Math.PI, TAU); g.fill() } }, { live: true, light: (p, th) => ({ x: p.x, y: p.y - 14, r: 62, color: th.ground.top, power: 0.5 }) })
-defineProp('footprints', (g, p, th) => { const n = p.x2 ? Math.round((p.x2 - p.x) / 17) : p.n ?? 8; g.fillStyle = alpha(th.ground.deep, 0.65); for (let i = 0; i < n; i++) { g.beginPath(); g.ellipse(p.x + i * 17, p.y + (i % 2 ? 3.4 : 1.8), 4.4, 1.3, 0, 0, TAU); g.fill() } }, { w: 300 })
+defineProp('footprints', (g, p, th, t, r) => { // ash on a floor, and one line of bare feet in it. They begin at (x) and none come back.
+  const x0 = p.from ?? p.x - 100
+  const x1 = p.to ?? (p.x2 ?? p.x + 140) + 60
+  const y = p.y
+  const ash = mix(th.ground.top, th.pale, 0.42)
+  g.fillStyle = linear(g, 0, y - 1, 0, y + 13, [ash, mix(ash, th.wood, 0.45)])
+  g.beginPath(); g.moveTo(x0, y); for (let x = x0; x <= x1; x += 9) { const e = Math.min(1, (x - x0) / 40, (x1 - x) / 40); g.lineTo(x, y - (0.6 + r() * 1.7) * e) } for (let x = x1; x >= x0; x -= 9) { const e = Math.min(1, (x - x0) / 40, (x1 - x) / 40); g.lineTo(x, y + 1 + (12 + r() * 3) * e) } g.closePath(); g.fill()
+  g.fillStyle = alpha('#ffffff', 0.18); for (let x = x0 + 30; x < x1 - 30; x += r.range(6, 22)) g.fillRect(x, y + r.range(1, 9), r.range(2, 7), 0.8)
+  const n = Math.round(((p.x2 ?? p.x + 140) - p.x) / 31)
+  for (let i = 0; i < n; i++) {
+    const near = i % 2
+    const s = near ? 1.25 : 1.05
+    // One sole from heel to ball, pinched at the arch, with five toes in front of it.
+    const foot = c => {
+      g.fillStyle = c
+      g.beginPath(); g.moveTo(-8, 0); g.bezierCurveTo(-8, -2.6, -3, -2.2, 0, -1.4); g.bezierCurveTo(3, -2.9, 7, -2.7, 7, 0); g.bezierCurveTo(7, 2.6, 3, 2.5, 0, 1.5); g.bezierCurveTo(-3, 2, -8, 2.5, -8, 0); g.fill()
+      for (const [x, y, q] of near ? [[9.4, -2, 1.5], [10, -0.6, 1], [9.8, 0.7, 0.9], [9.1, 1.9, 0.8]] : [[9.4, 2, 1.5], [10, 0.6, 1], [9.8, -0.7, 0.9], [9.1, -1.9, 0.8]]) { g.beginPath(); g.ellipse(x, y, q, q * 0.72, 0, 0, TAU); g.fill() }
+    }
+    g.save(); g.translate(p.x + i * 31, y + (near ? 8.4 : 3)); g.scale(s, s); g.rotate(near ? 0.05 : -0.05); g.translate(0.4, 0.9); foot(alpha('#ffffff', 0.45)); g.translate(-0.4, -0.9); foot(mix(th.wood, '#05060a', 0.6)); g.restore()
+  }
+}, { w: 900, z: 6 })
 defineProp('chain', (g, p, th, t) => { const n = Math.round((p.len ?? 70) / 7); g.save(); g.translate(p.x, p.y); g.rotate(Math.sin(t * 0.9 + p.x) * 0.03); g.strokeStyle = shade(th.metal, -0.2); g.lineWidth = 1.7; for (let i = 0; i < n; i++) { g.beginPath(); g.ellipse(0, i * 7, i % 2 ? 1 : 2.8, 4.4, 0, 0, TAU); g.stroke() } if (p.hook !== false) { g.lineWidth = 2.6; g.beginPath(); g.arc(0, n * 7 + 4, 5, -1.5, 2.6); g.stroke() } g.restore() }, { live: true, h: 10, below: 200 })
 
 // --- infrastructure
 defineProp('socket', (g, p, th) => { // clean empty mount for a removed structure
   const f = p.flip ? -1 : 1
-  box(g, p.x - 12, p.y - 9, 24, 12, th.metal, 1); g.fillStyle = '#05070b'; rr(g, p.x - 6, p.y - 7, 12, 8, 1); g.fill(); g.strokeStyle = alpha(th.light, 0.75); g.lineWidth = 1; g.stroke()
-  g.fillStyle = alpha(th.pale, 0.7); dot(g, p.x - 9 * f, p.y - 5, 1.2); dot(g, p.x + 9 * f, p.y - 5, 1.2); rim(g, p.x - 12, p.y - 9, 24, th.ground.rim)
+  box(g, p.x - 12, p.y - 9, 24, 12, th.metal, 1); g.fillStyle = '#05070b'; rr(g, p.x - 6, p.y - 7, 12, 8, 1); g.fill(); g.strokeStyle = alpha(th.light, 0.95); g.lineWidth = 1.4; g.stroke()
+  g.fillStyle = alpha(th.pale, 0.9); dot(g, p.x - 9 * f, p.y - 5, 1.2); dot(g, p.x + 9 * f, p.y - 5, 1.2); rim(g, p.x - 12, p.y - 9, 24, th.ground.rim)
 })
 defineProp('pipe', (g, p, th) => { // from (x, y) to (x2, y2), axis aligned
   const v = p.x === p.x2
@@ -232,22 +252,87 @@ defineProp('kettle-workshop', (g, p, th) => { // where somebody made a friend ou
   g.fillStyle = shade(th.wood, -0.3); g.fillRect(x - 50, y - 92, 100, 4); for (const d of [-40, -22, 0, 18, 38]) { g.strokeStyle = shade(th.metal, 0.1); g.lineWidth = 1.8; line(g, x + d, y - 88, x + d, y - 74); g.lineWidth = 3; line(g, x + d - 3, y - 74, x + d + 3, y - 74) }
   g.fillStyle = alpha(th.pale, 0.8); g.save(); g.translate(x + 2, y - 64); g.rotate(-0.05); g.fillRect(-15, 0, 30, 24); g.strokeStyle = 'rgba(60,40,30,.8)'; g.lineWidth = 1; g.beginPath(); g.arc(0, 12, 7, 0, TAU); g.moveTo(-3, 5); g.lineTo(3, 5); g.moveTo(7, 11); g.lineTo(11, 7); g.stroke(); g.restore()
 }, { w: 160, h: 110 })
-defineProp('rings', (g, p, th) => { // chalk rings around a lamp hook
-  g.setLineDash([9, 7]); g.lineWidth = 1.4
-  for (const r of p.radii ?? [3, 6, 9]) { g.strokeStyle = alpha(th.pale, 0.2); g.beginPath(); g.arc(p.x, p.y, r * 32, 0, TAU); g.stroke() }
-  g.setLineDash([]); g.textAlign = 'center'; g.font = '600 15px "Segoe Print", "Bradley Hand", cursive'; g.fillStyle = alpha(th.pale, 0.62)
-  for (const r of p.radii ?? [3, 6, 9]) for (const a of p.angles ?? [-0.72]) g.fillText(r, p.x + Math.cos(a) * r * 32 + 9, p.y + Math.sin(a) * r * 32 - 4)
-}, { w: 660, h: 330, below: 330 })
+defineProp('rings', (g, p, th) => { // chalk rings around a lamp hook; the figures are luminous paint, read even in the dark (glint)
+  g.setLineDash([9, 7]); g.lineWidth = 1.6
+  for (const r of p.radii ?? [3, 6, 9]) { g.strokeStyle = alpha(th.pale, 0.3); g.beginPath(); g.arc(p.x, p.y, r * 32, 0, TAU); g.stroke() }
+  g.setLineDash([])
+}, { live: true, w: 660, h: 330, below: 330, glint: (g, p, th) => {
+  g.textAlign = 'center'; g.font = '700 15px Georgia, serif'
+  ;(p.radii ?? [3, 6, 9]).forEach((r, i) => { const a = p.angles?.[i] ?? -0.72; const x = p.x + Math.cos(a) * r * 32; const y = p.y + Math.sin(a) * r * 32; g.fillStyle = '#0b1119'; dot(g, x, y, 12); g.strokeStyle = '#d8c79f'; g.lineWidth = 1.4; g.stroke(); g.fillStyle = '#f7e9c8'; g.fillText(r, x, y + 5.2) })
+} })
 defineProp('scope', (g, p, th) => { const { x, y } = p; g.strokeStyle = shade(th.metal, -0.25); g.lineWidth = 3; for (const d of [-11, 0, 11]) line(g, x, y - 26, x + d, y); g.save(); g.translate(x, y - 31); g.rotate(-0.16); g.fillStyle = linear(g, 0, -6, 0, 6, [mix(th.light, th.pale, 0.35), shade(th.light, -0.55)]); g.fillRect(-19, -5, 26, 10); g.fillRect(5, -6.5, 17, 13); g.fillStyle = alpha('#bfe4ee', 0.8); g.fillRect(21, -5, 2, 10); g.restore() })
-defineProp('way-lamp', (g, p, th, t) => { // the great lamp at the end of the ridge
+defineProp('way-lamp', (g, p, th, t) => { // the post of the great lamp. The lamp itself is a reach_lamp at the site `overlook`; until then the bracket is bare.
   const { x, y } = p
-  const on = p.lit === true
   box(g, x - 21, y - 14, 42, 14, th.ground.top, 2); box(g, x - 15, y - 24, 30, 11, mix(th.ground.top, th.ground.base, 0.3), 2)
   g.fillStyle = metalFill(g, x - 6, 12, th.metal); poly(g, [[x - 7, y - 22], [x - 4, y - 138], [x + 4, y - 138], [x + 7, y - 22]]); g.fill()
   for (const k of [52, 88, 120]) { g.fillStyle = shade(th.metal, 0.15); g.fillRect(x - 7, y - k, 14, 4) }
   g.strokeStyle = th.metal; g.lineWidth = 2.4; for (const d of [-1, 1]) { g.beginPath(); g.moveTo(x + d * 4, y - 118); g.quadraticCurveTo(x + d * 18, y - 124, x + d * 15, y - 140); g.stroke() }
-  g.save(); g.translate(x, y - 160); g.scale(2.1, 2.1); lampHead(g, 0, 0, th, on, 1, '#ffc566'); g.restore()
-  if (on) { g.save(); g.globalCompositeOperation = 'lighter'; glow(g, x, y - 160, 90 + Math.sin(t * 5) * 3, '#ffd98a', 0.8); g.restore() }
-}, { live: true, w: 120, h: 230, light: p => (p.lit === true ? { x: p.x, y: p.y - 160, r: 620, color: '#ffbe5c', power: 1, flicker: 0.04 } : null) })
+  box(g, x - 9, y - 143, 18, 6, th.metal, 1); g.fillStyle = '#05070b'; g.fillRect(x - 5, y - 142, 10, 3); g.fillStyle = alpha(th.pale, 0.65); for (const d of [-7, 7]) dot(g, x + d, y - 140, 1.2)
+  g.strokeStyle = shade(th.metal, -0.1); g.lineWidth = 3; g.beginPath(); g.moveTo(x - 15, y - 140); g.bezierCurveTo(x - 36, y - 168, x - 26, y - 196, x, y - 200); g.bezierCurveTo(x + 26, y - 196, x + 36, y - 168, x + 15, y - 140); g.stroke()
+  g.fillStyle = th.metal; dot(g, x, y - 201, 4)
+}, { w: 120, h: 240 })
 defineProp('fog-pool', (g, p, th, t) => { for (let i = 0; i < 4; i++) { const w = p.w ?? 380; const x = p.x + Math.sin(t * 0.12 + i * 2) * 40; g.globalAlpha = 0.16; g.fillStyle = radial(g, 0, 0, 1, ['#8ea2bd', 'rgba(142,162,189,0)']); g.save(); g.translate(x, p.y + i * 26); g.scale(w * 0.62, 46 + i * 9); g.fillStyle = radial(g, 0, 0, 1, ['#8ea2bd', 'rgba(142,162,189,0)']); g.fillRect(-1, -1, 2, 2); g.restore() } g.globalAlpha = 1 }, { live: true, w: 700, h: 160, below: 200 })
+
+// --- what lies in the ground, and what holds things up
+const MAIN = th => mix(th.metal, '#5fa8a4', 0.42)
+defineProp('buried-main', (g, p, th, t, r) => { // the old water main, cut open by the cliff: from x to x2, y = its middle
+  const [x0, x1] = [Math.min(p.x, p.x2), Math.max(p.x, p.x2)]
+  const { y } = p
+  const c = MAIN(th)
+  g.fillStyle = alpha('#04070c', 0.6); g.beginPath(); g.moveTo(x0, y - 15); for (let x = x0; x <= x1; x += 14) g.lineTo(x, y - 14 - r() * 5); g.lineTo(x1, y + 15); for (let x = x1; x >= x0; x -= 14) g.lineTo(x, y + 13 + r() * 6); g.closePath(); g.fill()
+  g.fillStyle = linear(g, 0, y - 8, 0, y + 8, [[0, shade(c, -0.5)], [0.28, shade(c, 0.16)], [0.55, shade(c, -0.12)], [1, shade(c, -0.7)]]); g.fillRect(x0, y - 8, x1 - x0, 16)
+  for (let x = x0 + 26; x < x1 - 6; x += 78) { g.fillStyle = linear(g, 0, y - 11, 0, y + 11, [shade(c, 0.1), shade(c, -0.6)]); rr(g, x - 5, y - 11, 10, 22, 2); g.fill(); g.fillStyle = 'rgba(0,0,0,.55)'; for (const d of [-7, 0, 7]) dot(g, x, y + d, 1.1) }
+  g.fillStyle = alpha('#8a4a2c', 0.3); for (let i = 0; i < (x1 - x0) / 60; i++) g.fillRect(x0 + r() * (x1 - x0), y - 4 + r() * 6, r.range(6, 22), r.range(2, 6))
+}, { span: true, z: 6, below: 20 })
+defineProp('main-stub', (g, p, th, t, r, w) => { // where the main leaves the cliff: a clean cut that drips, until a bridge carries it on
+  const d = p.flip ? -1 : 1
+  const c = MAIN(th)
+  const { x, y } = p
+  g.fillStyle = linear(g, 0, y - 8, 0, y + 8, [[0, shade(c, -0.4)], [0.3, shade(c, 0.35)], [0.6, c], [1, shade(c, -0.6)]]); g.fillRect(Math.min(x - d * 12, x + d * 10), y - 8, 22, 16)
+  g.fillStyle = linear(g, 0, y - 12, 0, y + 12, [shade(c, 0.3), shade(c, -0.5)]); rr(g, x + d * 8 - 4, y - 12, 8, 24, 2); g.fill()
+  if (w?.sockets.find(s => s.site === p.site)?.solid) return
+  g.fillStyle = '#04080c'; g.beginPath(); g.ellipse(x + d * 12, y, 2.6, 7, 0, 0, TAU); g.fill(); g.strokeStyle = shade(c, 0.5); g.lineWidth = 1; g.stroke()
+  for (const o of [0, 0.5]) { const k = (t * 0.55 + o + (p.flip ? 0.2 : 0)) % 1; g.fillStyle = alpha('#9ff5ea', 0.75 * (1 - k)); g.beginPath(); g.ellipse(x + d * 13, y + 8 + k * k * 150, 1.4, 2 + k * 5, 0, 0, TAU); g.fill() }
+}, { live: true, w: 60, h: 40, below: 190 })
+defineProp('relic', (g, p, th, t, r) => { // things the ash has buried: only just lighter than the rock
+  const s = p.s ?? 40
+  const c = mix(th.ground.base, th.ground.top, 0.16)
+  g.save(); g.translate(p.x, p.y); g.rotate(p.tilt ?? 0); g.globalAlpha = 0.75
+  if (p.kind === 'gear') gear(g, 0, 0, s, 14, 0.3, c)
+  else if (p.kind === 'arch') { g.strokeStyle = shade(c, -0.55); g.lineWidth = s * 0.42; g.beginPath(); g.arc(0, 0, s, Math.PI, TAU); g.stroke(); g.strokeStyle = c; g.lineWidth = s * 0.34; g.stroke(); g.strokeStyle = shade(c, -0.55); g.lineWidth = 1.4; for (let i = 0; i <= 8; i++) { const a = Math.PI + i / 8 * Math.PI; line(g, Math.cos(a) * s * 0.83, Math.sin(a) * s * 0.83, Math.cos(a) * s * 1.17, Math.sin(a) * s * 1.17) } } else if (p.kind === 'lamp') { g.strokeStyle = c; g.lineWidth = 5; line(g, 0, s * 1.5, 0, 0); g.scale(s / 16, s / 16); lampHead(g, 0, -8, th, false, 1.4) } else { g.fillStyle = shade(c, -0.15); for (let j = 0; j < 3; j++) for (let i = 0; i < 4 - j; i++) { rr(g, (i - 2 + j * 0.5) * s * 0.62, j * -s * 0.36, s * 0.58, s * 0.32, 2); g.fill() } }
+  g.restore()
+}, { w: 200, h: 120, below: 90, z: 6 })
+defineProp('stilts', (g, p, th) => { // timber legs with cross braces: x = left leg, w wide, y = ground, h high
+  const { x, y } = p; const w = p.w ?? 180; const h = p.h ?? 128; const c = shade(th.wood, -0.18)
+  g.lineCap = 'round'
+  for (const [o, col, lw] of [[1.6, shade(c, -0.65), 9], [0, c, 6]]) { g.strokeStyle = col; for (const k of [0, 0.5, 1]) { g.lineWidth = lw; line(g, x + w * k + o, y + 1, x + w * k + o, y - h) } g.lineWidth = lw * 0.55; for (const k of [0, 0.5]) { line(g, x + w * k + 4 + o, y - 10, x + w * (k + 0.5) - 4 + o, y - h + 8); line(g, x + w * (k + 0.5) - 4 + o, y - 10, x + w * k + 4 + o, y - h + 8) } }
+  g.fillStyle = alpha(th.ground.rim, 0.28); for (const k of [0, 0.5, 1]) g.fillRect(x + w * k - 3, y - h, 1.2, h)
+}, { box: true, z: -1 })
+defineProp('doorway', (g, p, th) => { // stone surround of an opening; x = its middle, w wide, h high
+  const w = p.w ?? 40; const h = p.h ?? 128; const c = mix(th.ground.top, th.ground.base, 0.45); const x = p.x - w / 2
+  g.fillStyle = linear(g, x - 12, 0, x + w + 12, 0, [shade(c, -0.2), c, shade(c, -0.5)])
+  box(g, x - 13, p.y - h - 16, w + 26, 18, c, 2); rim(g, x - 13, p.y - h - 16, w + 26, th.ground.rim, 0.8)
+  poly(g, [[p.x - 9, p.y - h - 24], [p.x + 9, p.y - h - 24], [p.x + 6, p.y - h + 4], [p.x - 6, p.y - h + 4]]); g.fillStyle = shade(c, 0.14); g.fill(); g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = 1; g.stroke()
+  g.strokeStyle = shade(c, -0.1); g.lineWidth = 2; g.beginPath(); g.moveTo(x - 13, p.y - h + 2); g.quadraticCurveTo(x - 34, p.y - h + 2, x - 34, p.y - h + 18); g.stroke(); lampHead(g, x - 34, p.y - h + 28, th, false, 0.9)
+}, { z: 6, w: 120, h: 200 })
+defineProp('crown', (g, p, th, t, r) => { // the top of the way-tower: parapet, a broken lantern room, a bent mast. x, y = left end of the roof slab
+  const { x, y } = p; const w = p.w ?? 448; const c = mix(th.ground.top, th.ground.base, 0.55)
+  for (let i = 0; i < w - 10; i += 40) if (r() < 0.86) { box(g, x + i, y - 24, 26, 25, c, 1); rim(g, x + i, y - 24, 26, th.ground.rim, 0.7) }
+  const cx = x + w * 0.5
+  g.strokeStyle = shade(th.metal, -0.25); g.lineWidth = 5; for (const d of [-54, -18, 18, 54]) line(g, cx + d, y - 4, cx + d * 0.94, y - 92 + (d === 54 ? 30 : 0))
+  g.lineWidth = 3; line(g, cx - 56, y - 48, cx + 54, y - 48)
+  g.fillStyle = linear(g, 0, y - 150, 0, y - 86, [shade(th.metal, -0.1), shade(th.metal, -0.6)]); poly(g, [[cx - 70, y - 88], [cx - 6, y - 148], [cx + 10, y - 134], [cx + 30, y - 100], [cx + 22, y - 88]]); g.fill(); g.strokeStyle = alpha(th.ground.rim, 0.6); g.lineWidth = 1.4; g.beginPath(); g.moveTo(cx - 70, y - 88); g.lineTo(cx - 6, y - 148); g.stroke()
+  g.strokeStyle = shade(th.metal, -0.4); g.lineWidth = 2.4; g.beginPath(); g.moveTo(cx - 6, y - 146); g.quadraticCurveTo(cx - 8, y - 180, cx + 12, y - 196); g.stroke()
+}, { box: true, z: 6 })
+defineProp('beam', (g, p, th) => { // moonlight through a window onto the floor
+  const w = p.w ?? 34; const L = p.len ?? 60; const c = p.color ?? '#a9c0e0'
+  g.fillStyle = linear(g, 0, p.y - 42, 0, p.y + L, [alpha(c, 0.24), alpha(c, 0.05)]); poly(g, [[p.x - w / 2, p.y - 42], [p.x + w / 2, p.y - 42], [p.x + w / 2 - L * 0.62, p.y + L], [p.x - w / 2 - L * 0.95, p.y + L]]); g.fill()
+}, { w: 180, below: 90, z: 3 })
+defineProp('far-light', (g, p, th, t, r, w) => { // once, far off, something answers. It is gone when Nib looks.
+  p.since ??= t
+  const k = t - p.since
+  const a = k < 0.5 ? k * 2 : k < 1.9 ? 1 - 0.25 * Math.sin(k * 21) : Math.max(0, 1 - (k - 1.9) * 5)
+  if (a <= 0) return
+  g.globalCompositeOperation = 'lighter'; glow(g, p.x, p.y, 62, '#cfe6ff', 0.75 * a); g.fillStyle = alpha('#ffffff', a); dot(g, p.x, p.y, 2.4); g.fillStyle = alpha('#cfe6ff', 0.35 * a); g.fillRect(p.x - 46, p.y - 0.6, 92, 1.2)
+}, { live: true, w: 140, h: 80, below: 80 })
 export { curve, glow, rng }

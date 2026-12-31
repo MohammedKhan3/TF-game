@@ -3,7 +3,7 @@ import { APPLY, INIT, needs, past, REACH } from './common.js'
 import { lit, spans } from './geometry.js'
 
 const head = `# What should stand at the outpost.
-# Order on this page does not matter. Only what is written does.
+# If it isn't here, don't blame me. I.M.
 
 ${needs(REACH)}`
 const bridge = (name, site, length) => `
@@ -15,6 +15,12 @@ resource "reach_bridge" "${name}" {
 const lamp = n => `
 resource "reach_lamp" "way" {
   site       = "way-lamp"
+  brightness = ${n}
+}
+`
+const great = n => `
+resource "reach_lamp" "great" {
+  site       = "overlook"
   brightness = ${n}
 }
 `
@@ -84,6 +90,7 @@ export default {
     { name: 'outpost-gorge', kind: 'gorge', span: 12 },
     { name: 'ridge-step', kind: 'gorge', span: 7 },
     { name: 'way-lamp', kind: 'hook', span: 6 },
+    { name: 'overlook', kind: 'post', span: 1 },
   ],
   seeds(cloud) { cloud.seed('reach_store', { timber: 20, oil: 10 }, 'store-outpost') },
   workspaces: { outpost: { files: page(gorge(4)) }, next: { files: { 'main.tf': NEXT_PAGE }, who: 'caretaker@slate' } },
@@ -132,6 +139,20 @@ export default {
         { name: 'misspelt site', files: page(gorge(12), lamp(6), bridge('ridge', 'ridge', 4)), run: [APPLY], expect: /SiteNotSurveyed[\s\S]*ridge-step/ },
         { name: 'both bridges too long', files: page(gorge(14), lamp(6), ridge(7)), run: [APPLY], expect: /NotEnoughInStore/ },
         { name: 'moving the first bridge', files: page(bridge('gorge', 'ridge-step', 7), lamp(6)), run: ['terraform plan'], expect: /forces replacement/ },
+      ],
+    },
+    {
+      // The great lamp at the end of the ridge. Ten measures of oil for the whole chapter: a very bright tower leaves none.
+      id: 'beacon', ws: 'outpost', goal: s => lit(s.cloud, 'overlook', 1),
+      solutions: [
+        { name: 'one more lamp, with the oil that is left', files: page(gorge(12), lamp(6), ridge(7), great(4)), run: [APPLY] },
+        { name: 'a small light in a file of its own', files: { 'great.tf': great(1).trimStart() }, run: [APPLY] },
+        { name: 'nobody needs the tower any more: all the oil', files: page(gorge(12), ridge(7), great(10)), run: [APPLY, APPLY], refused: 1 },
+      ],
+      mistakes: [
+        { name: 'more oil than there is', files: page(gorge(12), lamp(6), ridge(7), great(8)), run: [APPLY], expect: /NotEnoughInStore[\s\S]*holds 10/ },
+        { name: 'the wrong name for the place', files: page(gorge(12), lamp(6), ridge(7), great(4).replace('overlook', 'big-lamp')), run: [APPLY], expect: /SiteNotSurveyed[\s\S]*overlook/ },
+        { name: 'a second lamp in the tower', files: page(gorge(12), lamp(6), ridge(7), great(4).replace('overlook', 'way-lamp')), run: [APPLY], expect: /SiteOccupied/ },
       ],
     },
     {

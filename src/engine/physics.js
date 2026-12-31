@@ -13,6 +13,8 @@ const BUFFER = 0.13
 const STAND = 44
 const CROUCH = 28
 const CLIMB = 135
+const CATCH_X = 9 // how far beside and below its feet the player still finds a `grab` ledge
+const CATCH_Y = 22
 
 /** Uniform bucket index over static rectangles. */
 export class SolidIndex {
@@ -139,6 +141,7 @@ export class Player {
     const before = this.x
     this.moveX((this.vx + belt) * dt, world)
     this.blocked = wish && Math.abs(this.x - before) < 0.01
+    this.letGo = ctl.down
     this.moveY(this.vy * dt, world)
     this.airTime = this.grounded ? 0 : this.airTime + dt
     this.mode = water ? 'swim' : this.grounded ? 'ground' : 'air'
@@ -235,6 +238,7 @@ export class Player {
       if (dy >= 0) { if (!hit || s.y < hit.y) hit = s } else { next.y = s.y + s.h; this.vy = 0; this.events.push({ type: 'bonk' }) }
     }
     if (hit) { this.y = hit.y - this.h; this.vy = 0; this.grounded = true; this.ground = hit; return }
+    if (dy >= 0 && !this.letGo && this.catch(world)) return
     this.y = dy < 0 ? next.y : this.y + dy
     // Glue to descending steps and lifts so that walking down stairs stays grounded.
     if (wasGround && dy >= 0 && this.vy < 90) {
@@ -244,6 +248,20 @@ export class Player {
       if (g) { this.stepOffset += this.y - (g.y - this.h); this.y = g.y - this.h; this.vy = 0; this.grounded = true; this.ground = g; return }
     }
     this.ground = null
+  }
+  /** Ledges marked `grab` forgive a jump that is a hand's breadth too low or too short: the player pulls up onto them. */
+  catch(world) {
+    const reach = { x: this.x - CATCH_X, y: this.y, w: this.w + CATCH_X * 2, h: this.h + 2 }
+    const s = world.solids(reach).find(q => q.grab && q !== this.dropThrough && overlap(reach, q) && this.feet - q.y > 0 && this.feet - q.y <= CATCH_Y)
+    if (!s) return false
+    this.stepOffset += this.feet - s.y
+    this.y = s.y - this.h
+    this.x = clamp(this.x, s.x - this.w + 6, s.x + s.w - 6)
+    this.vy = 0; this.vx *= 0.4
+    this.grounded = true
+    this.ground = s
+    this.events.push({ type: 'grab' })
+    return true
   }
   /** Pushes the player out of a solid that appeared around them (applied structures, moving platforms). */
   unstick(solids) {

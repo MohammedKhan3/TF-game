@@ -75,13 +75,15 @@ export class Director {
       const lines = this.resolve(a.say)
       if (!lines.length) return null
       // Over an open slate people talk past it: nothing takes the keyboard away from the page.
-      if (G.ui.slate.open) { this.speak(a.say, { fresh: true }); return null }
+      if (G.ui.slate.open) { this.speak(a.say, { fresh: true, keep: true }); return null }
       let over = false; G.ui.dialogue.play(lines, () => { over = true })
       return { blocks: true, done: () => over }
     }
     if (a.choose) { if (G.ui.slate.open) G.closeSlate(true); let over = false; G.ui.dialogue.choose(a.choose, o => { over = true; script.actions.splice(script.i, 0, ...arr(o.do)) }); return { blocks: true, done: () => over } }
     if (a.bark !== undefined) { this.speak(a.bark, { ...a, fresh: G.ui.slate.open }); return null }
     if (a.wait !== undefined) return timer(a.wait, a.blocks ?? false)
+    // Something worked: the slate bows out of the way and nothing new is asked for a moment.
+    if (a.beat !== undefined) { G.ui.slate.bow(a.beat); return timer(a.beat) }
     if (a.flag !== undefined) { if (typeof a.flag === 'string') W.setFlag(a.flag, a.value ?? true); else for (const [k, v] of Object.entries(a.flag)) W.setFlag(k, v); return null }
     if (a.give !== undefined) { for (const id of arr(a.give)) G.give(id); return null }
     if (a.lore !== undefined) { G.unlockLore(a.lore, a.open !== false); return a.open === false ? null : { blocks: true, done: () => !G.ui.isOpen('reader') } }
@@ -127,7 +129,8 @@ export class Director {
   talk(id) { this.run([{ say: id }]) }
   /** Ambient lines above the speaker; never blocks. */
   /** fresh: what was waiting to be said no longer matters, and the current line makes room soon. */
-  speak(x, o = {}) { if (o.fresh) { this.barks = []; if (this.bark) this.bark.dur = Math.min(this.bark.dur, Math.max(1.6, this.bark.t + 0.2)) } if (o.replace) { this.barks = []; this.bark = null } this.barks.push(...this.resolve(x).map(l => ({ ...l, from: o.from }))) }
+  /** keep: part of the story. It waits its turn and is always shown long enough to read; only remarks are cut short. */
+  speak(x, o = {}) { if (o.fresh) { this.barks = this.barks.filter(l => l.keep); if (this.bark && !this.bark.line.keep) this.bark.dur = Math.min(this.bark.dur, Math.max(1 + this.bark.line.text.length * 0.035, this.bark.t + 0.2)) } if (o.replace) { this.barks = []; this.bark = null } this.barks.push(...this.resolve(x).map(l => ({ ...l, from: o.from, keep: o.keep }))) }
   updateBarks(dt) {
     const ui = this.game.ui
     if (ui.dialogue.active) { if (this.bark) { ui.bark(null); if (this.bark.t < 0.8) this.barks.unshift(this.bark.line); this.bark = null } this.world.speaking = ui.dialogue.who; return }
@@ -163,7 +166,9 @@ export class Director {
   bypass(id) { if (this.solved.has(id)) return; this.finishPuzzle(this.puzzles().find(p => p.id === id)) }
   finishPuzzle(p) {
     this.solved.add(p.id)
+    this.barks = [] // talk about the attempt is out of date the moment it works
     this.speak([], { fresh: true })
+    if (this.bark) this.bark.dur = Math.min(this.bark.dur, this.bark.t + 0.25)
     this.hints.reset()
     this.game.audio.play('ok')
     if (p.room && !(this.game.profile.rooms ??= []).includes(p.room)) this.game.profile.rooms.push(p.room)

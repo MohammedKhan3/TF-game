@@ -44,6 +44,8 @@ export class Dialogue {
     this.rich = l.text
     this.shown = 0
     this.acc = 0
+    this.rest = 0
+    this.hold = 0
     this.live.textContent = `${P?.name ?? ''}: ${this.full}`
     if (l.mood) this.nib.mood = l.mood; else this.nib.mood = 'calm'
     if (l.who === 'nib') this.game.world.nib.mood = l.mood ?? 'calm'
@@ -62,14 +64,19 @@ export class Dialogue {
     if (!this.active) return
     this.t += dt
     if (this.lines && this.shown < this.full.length) {
-      this.acc += dt * (this.game.settings.reducedMotion ? 400 : 46)
+      // A breath at the end of a phrase is time that passes before the next letter, never letters taken back.
+      this.rest = Math.max(0, (this.rest ?? 0) - dt)
+      if (!this.rest) this.acc += dt * (this.game.settings.reducedMotion ? 400 : 46)
       const n = Math.floor(this.acc)
-      if (n) {
+      if (n > 0) {
         this.acc -= n
         const before = this.shown
-        this.shown = Math.min(this.full.length, this.shown + n)
+        // Stop right behind the first punctuation mark so that the pause falls where the eye is.
+        const part = this.full.slice(before, before + n)
+        const stop = /[.!?]+["'\u2019]?(?=\s)|[,;:](?=\s)/.exec(this.full.slice(before, before + n + 1))
+        this.shown = Math.min(this.full.length, before + (stop ? stop.index + stop[0].length : part.length))
+        if (stop && this.shown < this.full.length && !this.game.settings.reducedMotion) { this.rest = /[,;:]/.test(stop[0]) ? 0.12 : 0.3; this.acc = 0 }
         const ch = this.full[before]
-        if (/[.,!?]/.test(ch) && this.shown < this.full.length) this.acc -= 5
         if (this.i !== undefined && before % 2 === 0) this.game.audio.voice(this.lines[this.i].who, ch)
         this.talk = 1
         this.render()

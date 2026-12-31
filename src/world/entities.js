@@ -31,7 +31,7 @@ defineEntity('npc', {
 defineEntity('inspect', {
   init(e) { e.w ??= 44; e.h ??= 56 },
   draw(g, e, w) {
-    if (!e.seen && w.nearest !== e && !e.quiet) { const k = 0.5 + 0.5 * Math.sin(w.t * 2.6 + e.x); g.save(); g.globalCompositeOperation = 'lighter'; glow(g, e.x, e.y - (e.eye ?? 24), 15 + k * 5, w.th.light, 0.5); g.restore() }
+    if (!e.seen && w.nearest !== e && !e.quiet && test(e.when, w)) { const k = 0.5 + 0.5 * Math.sin(w.t * 2.6 + e.x); g.save(); g.globalCompositeOperation = 'lighter'; glow(g, e.x, e.y - (e.eye ?? 24), 15 + k * 5, w.th.light, 0.5); g.restore() }
   },
   prompt: e => (e.say || e.do ? e.label ?? 'Look' : null),
   use(e, w) { e.seen = true; w.emit(`inspect:${e.id}`, { entity: e }); if (e.say) w.talk(e.say); if (e.do) w.run(e.do) },
@@ -39,21 +39,38 @@ defineEntity('inspect', {
 /** A desk terminal or slate dock: opens the slate on a workspace. scripted: `do` opens it itself ({slate, from}). */
 defineEntity('terminal', {
   init(e) { e.w ??= 50; e.h ??= 60 },
+  /** Is there a slate in it? A dock (`dock`: the flag that says the player carries the slate) is an empty cradle otherwise. */
+  full: (e, w) => (e.dock ? (e.holds && !w.flags[e.dock]) || w.slateAt === e : true),
   draw(g, e, w) {
     const { th, t } = w
     const { x, y } = e
-    g.fillStyle = steel(g, y - 34, y, th.metal); poly(g, [[x - 13, y], [x - 9, y - 32], [x + 9, y - 32], [x + 13, y]]); g.fill()
+    const m = mix(th.metal, '#2c3a4c', 0.35)
+    // Cast foot, stem, a cable to the ground
+    g.strokeStyle = shade(m, -0.65); g.lineWidth = 2.4; g.beginPath(); g.moveTo(x + 7, y - 14); g.bezierCurveTo(x + 24, y - 12, x + 22, y - 1, x + 36, y); g.stroke()
+    g.fillStyle = steel(g, y - 9, y, m); poly(g, [[x - 17, y], [x - 13, y - 8], [x + 13, y - 8], [x + 17, y]]); g.fill()
+    g.fillStyle = linear(g, x - 8, 0, x + 8, 0, [shade(m, -0.5), shade(m, 0.2), shade(m, -0.55)]); poly(g, [[x - 8, y - 8], [x - 5, y - 36], [x + 5, y - 36], [x + 8, y - 8]]); g.fill()
+    g.fillStyle = alpha(th.light, 0.75); for (const d of [-12, 12]) dot(g, x + d, y - 4, 1.1)
     g.save(); g.translate(x, y - 46); g.rotate(-0.06)
-    g.fillStyle = shade(th.metal, -0.5); rr(g, -24, -17, 48, 33, 4); g.fill(); g.strokeStyle = shade(th.metal, 0.15); g.lineWidth = 1.4; g.stroke()
-    g.fillStyle = linear(g, 0, -13, 0, 12, ['#0f3f42', '#0a2228']); rr(g, -20, -13, 40, 25, 2); g.fill()
-    g.fillStyle = '#7ff0e0'; for (let i = 0; i < 5; i++) { g.globalAlpha = 0.85; g.fillRect(-16, -9 + i * 4.4, 8 + ((i * 29 + Math.floor(t * 0.6) * 7) % 22), 1.7) }
-    if (Math.sin(t * 5) > 0) g.fillRect(-16, 8.4, 4, 2)
+    if (ENTITIES.terminal.full(e, w)) {
+      g.fillStyle = shade(m, -0.55); rr(g, -24, -17, 48, 33, 4); g.fill(); g.strokeStyle = shade(m, 0.2); g.lineWidth = 1.4; g.stroke()
+      g.fillStyle = linear(g, 0, -13, 0, 12, ['#0f3f42', '#0a2228']); rr(g, -20, -13, 40, 25, 2); g.fill()
+      g.fillStyle = '#7ff0e0'; for (let i = 0; i < 5; i++) { g.globalAlpha = 0.85; g.fillRect(-16, -9 + i * 4.4, 8 + ((i * 29 + Math.floor(t * 0.6) * 7) % 22), 1.7) }
+      if (Math.sin(t * 5) > 0) g.fillRect(-16, 8.4, 4, 2)
+      g.globalAlpha = 1; g.strokeStyle = '#04191b'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(20, -11); g.lineTo(11, -5); g.lineTo(14, 1); g.lineTo(6, 6); g.stroke() // the crack
+    } else {
+      // An empty cradle: two arms, a lip, and a strip of light that waits for a slate.
+      g.fillStyle = steel(g, 8, 17, m); rr(g, -25, 9, 50, 7, 2); g.fill()
+      for (const d of [-1, 1]) { g.fillStyle = linear(g, d * 25, 0, d * 19, 0, [shade(m, 0.25), shade(m, -0.5)]); poly(g, [[d * 25, 12], [d * 25, -11], [d * 21, -15], [d * 19, -11], [d * 20, 12]]); g.fill() }
+      const k = 0.55 + 0.35 * Math.sin(t * 2.2 + x)
+      g.fillStyle = alpha('#7ff0e0', k); g.fillRect(-17, 7, 34, 1.8)
+      g.globalCompositeOperation = 'lighter'; g.fillStyle = linear(g, 0, 7, 0, -14, [alpha('#4fe3d0', 0.3 * k), alpha('#4fe3d0', 0)]); g.fillRect(-18, -14, 36, 21)
+      g.strokeStyle = alpha('#7ff0e0', 0.5 * k); g.lineWidth = 1; g.setLineDash([3, 4]); g.strokeRect(-14, -10, 28, 15); g.setLineDash([])
+    }
     g.restore()
-    g.strokeStyle = shade(th.metal, -0.6); g.lineWidth = 2; g.beginPath(); g.moveTo(x + 8, y - 12); g.quadraticCurveTo(x + 30, y - 4, x + 34, y); g.stroke()
   },
   light: () => null,
-  lights: (e, w) => [{ x: e.x, y: e.y - 46, r: 110 + Math.sin(w.t * 2) * 4, color: '#4fe3d0', power: 0.75 }],
-  prompt: e => e.label ?? 'Use the terminal',
+  lights: (e, w) => { const on = ENTITIES.terminal.full(e, w); return [{ x: e.x, y: e.y - 46, r: (on ? 110 : 74) + Math.sin(w.t * 2) * 4, color: '#4fe3d0', power: on ? 0.75 : 0.5 }] },
+  prompt: (e, w) => (e.dock ? (e.holds && !w.flags[e.dock] ? e.label ?? 'Take the slate' : 'Dock the slate') : e.label ?? 'Use the terminal'),
   use(e, w) { w.emit(`terminal:${e.id}`, { entity: e }); if (e.do) w.run(e.do); if (!e.scripted) w.openSlate(e.ws, e.id) },
 })
 /** give: {fragment|lore|item} id. Floats and glows until taken. */
@@ -77,7 +94,7 @@ defineEntity('pickup', {
 /** Invisible area; emits enter:<id> and exit:<id>. x, y, w, h: top-left rectangle. */
 defineEntity('zone', {
   area: true,
-  update(e, dt, w) { const r = { x: e.x, y: e.y, w: e.w, h: e.h }; const on = overlap(w.player, r); if (on !== !!e.on) { e.on = on; if (on && e.name && !e.named) { e.named = true; w.hooks.place?.(e.name) } w.emit(`${on ? 'enter' : 'exit'}:${e.id}`, { entity: e }) } },
+  update(e, dt, w) { const r = { x: e.x, y: e.y, w: e.w, h: e.h }; const on = overlap(w.player, r); if (on && e.name && !e.named) { e.stay = w.player.grounded && !w.dropping ? (e.stay ?? 0) + dt : 0; if (e.stay > 0.35) { e.named = true; w.hooks.place?.(e.name) } } if (on !== !!e.on) { e.on = on; w.emit(`${on ? 'enter' : 'exit'}:${e.id}`, { entity: e }) } },
 })
 /** A small lantern stone. Lights when passed; falling returns here. */
 defineEntity('checkpoint', {

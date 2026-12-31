@@ -51,6 +51,14 @@ function outline(g, s, exposed, amp) {
 
 const TEXTURE = {
   rock(g, a, p, r) {
+    // Beds of the old ground, laid down flat and since bent a little. World coordinates, so chunks agree.
+    const bed = (x, n) => n * 62 + Math.sin(x * 0.0093 + n * 1.7) * 11 + Math.sin(x * 0.031 + n) * 3.5
+    for (let n = Math.floor((a.y - 90) / 62); n * 62 < a.y + a.h + 20; n++) {
+      const h = 16 + (((n * 37) % 23) + 23) % 23
+      g.fillStyle = n % 3 ? alpha(p.top, 0.075) : alpha(p.line, 0.34)
+      g.beginPath(); for (let x = a.x; x <= a.x + a.w; x += 16) g.lineTo(x, bed(x, n)); for (let x = a.x + a.w; x >= a.x; x -= 16) g.lineTo(x, bed(x, n) + h + Math.sin(x * 0.05) * 2); g.closePath(); g.fill()
+      g.strokeStyle = alpha(p.top, 0.2); g.lineWidth = 1; g.beginPath(); for (let x = a.x; x <= a.x + a.w; x += 16) g.lineTo(x, bed(x, n)); g.stroke()
+    }
     for (let i = 0; i < a.w * a.h / 2600; i++) {
       const x = a.x + r() * a.w
       const y = a.y + r() * a.h

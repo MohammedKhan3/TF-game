@@ -76,7 +76,7 @@ export class Evaluator {
         const raw = this.eval(arg.expr, mi.parent, mi.rep)
         try { val = convert(raw, v.type) } catch (e) {
           if (!(e instanceof ConvError)) throw e
-          fail('Invalid value for input variable', `The given value is not suitable for ${mi.prefix}var.${name} declared at ${where(v.block)}: ${e.full}.`, arg.expr.range)
+          fail('Invalid value for input variable', `The given value is not suitable for ${mi.prefix}var.${name} declared at ${where(v.block)}: ${e.message}.`, arg.expr.range)
         }
         if (val.v === null && !v.nullable && v.default) val = v.default
       } else if (v.required) throw silent()
@@ -86,6 +86,7 @@ export class Evaluator {
   }
   /** Runs validation blocks. Used for root variables too (range = where the value was given). */
   checkVariable(v, val, mi, range = v.block.hdrRange) {
+    const diags = []
     for (const c of v.validations) {
       const scope = { resolve: t => (t.root === 'var' && t.steps[0]?.name === v.name ? { val: mark(val, v.sensitive), used: 1 } : this.resolve(mi, {}, null, t)), quiet: this.validate }
       const cond = c.body.attrs.get('condition').expr
@@ -93,8 +94,9 @@ export class Evaluator {
       if (!ok.known || (ok.t === 'bool' && ok.v)) continue
       const msg = evalExpr(c.body.attrs.get('error_message').expr, scope)
       const r = c.hdrRange
-      fail('Invalid value for variable', `${deepSens(msg) ? 'The error message included a sensitive value, so it will not be displayed.' : msg.v}\n\nThis was checked by the validation rule at ${r.file}:${r.start.line},${r.start.col}-${r.end.col}.`, range, { values: valueNotes(cond, scope) })
+      diags.push(err('Invalid value for variable', `${deepSens(msg) ? 'The error message included a sensitive value, so it will not be displayed.' : msg.v}\n\nThis was checked by the validation rule at ${r.file}:${r.start.line},${r.start.col}-${r.end.col}.`, range, { values: valueNotes(cond, scope) }))
     }
+    if (diags.length) throw new TfError(diags)
   }
   output(mi, name) {
     return memo(mi.outputs, name, () => {
@@ -201,6 +203,7 @@ export class Evaluator {
       return [n, c && !(c.v === null && a.computed) ? c : a.computed ? unknown(a.type) : c ?? nul(a.type)]
     }))
     v.resource = true
+    v.hidden = def.hidden
     return v
   }
   /** Evaluates the arguments of one instance against the schema. Returns Map name -> Val (null when unset). Throws all errors together. */
@@ -215,7 +218,7 @@ export class Evaluator {
       if (attrs[n]) continue
       diags.push(err('Unsupported argument', `An argument named "${n}" is not expected here.${didYouMean(n, Object.keys(attrs))}`, a.nameRange))
     }
-    for (const b of blocks) diags.push(unsupportedBlock(b, attrs))
+    for (const b of blocks) diags.push(unsupportedBlock(b, attrs, [], block.type))
     for (const [n, def] of Object.entries(attrs)) {
       const a = args.get(n)
       if (!a) {
@@ -225,12 +228,13 @@ export class Evaluator {
       }
       const n0 = diags.length
       const done = collect(diags, () => {
+        if (def.readOnly) fail(`"${n}" attribute is read-only`)
         if (def.computed && !def.optional) fail('Value for unconfigurable attribute', `Can't configure a value for "${n}": its value will be decided automatically based on the result of applying this configuration.`, a.nameRange)
         const raw = evalExpr(a.expr, scope)
         let v
         try { v = convert(raw, def.type) } catch (e) {
           if (!(e instanceof ConvError)) throw e
-          fail('Incorrect attribute value type', `Inappropriate value for attribute "${n}": ${e.full}.`, a.expr.range, { values: valueNotes(a.expr, scope) })
+          fail('Incorrect attribute value type', `Inappropriate value for attribute "${n}": ${e.message}.`, a.expr.range, { values: valueNotes(a.expr, scope) })
         }
         if (v.v === null && def.required) fail('Missing required argument', `The argument "${n}" is required, but the given value is null.`, a.expr.range)
         if (v.v === null && def.default !== undefined) v = fromJS(def.default, def.type)
@@ -277,6 +281,12 @@ export class Evaluator {
     return diags
   }
 }
+/** Suggests the other kind of block when the type exists only there. */
+function otherKind(r, p) {
+  if (r.mode === 'managed' && p.dataSources[r.type]) return `\n\nDid you intend to use the data source "${r.type}"? If so, declare this using a "data" block instead of a "resource" block.`
+  if (r.mode === 'data' && p.resources[r.type]) return `\n\nDid you intend to use the managed resource type "${r.type}"? If so, declare this using a "resource" block instead of a "data" block.`
+  return ''
+}
 const where = b => `${b.hdrRange.file}:${b.hdrRange.start.line},${b.hdrRange.start.col}-${b.hdrRange.end.col}`
 
 /** Everything `terraform validate` checks beyond structure. Returns diagnostics. */
@@ -289,7 +299,7 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
       const table = r.mode === 'data' ? p?.dataSources : p?.resources
       if (p && !table[r.type]) {
         const word = r.mode === 'data' ? 'data source' : 'resource type'
-        diags.push(err(`Invalid ${word}`, `The provider ${src.replace('registry.terraform.io/', '')} does not support ${word === 'data source' ? word : 'resource type'} "${r.type}".${didYouMean(r.type, Object.keys(table))}`, r.block.labelRanges[0]))
+        diags.push(err(`Invalid ${word}`, `The provider ${src.replace('registry.terraform.io/', '')} does not support ${word === 'data source' ? word : 'resource type'} "${r.type}".${otherKind(r, p) || didYouMean(r.type, Object.keys(table))}`, r.block.labelRanges[0]))
         r.badType = true
       }
       if (r.provider.alias && !findProviderBlock(m, r.provider.name, r.provider.alias)) diags.push(err('Provider configuration not present', `${r.addr} refers to provider configuration "${r.provider.name}.${r.provider.alias}", but there is no provider "${r.provider.name}" block with alias = "${r.provider.alias}" in ${m.addr || 'the root module'}.`, r.providerRange))
@@ -331,7 +341,6 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
       run(() => (r.count || r.forEach ? ev.config(mi, r, rep) : ev.resource(mi, r)))
       const self = unknown()
       for (const b of [...r.lifecycle.preconditions, ...r.lifecycle.postconditions]) for (const a of b.body.attrs.values()) run(() => ev.eval(a.expr, mi, rep, self))
-      for (const b of [...r.lifecycle.preconditions, ...r.lifecycle.postconditions]) constant(b, r.lifecycle.preconditions.includes(b) ? 'precondition' : 'postcondition', diags)
     }
     for (const o of m.outputs.values()) {
       if (!o.expr) continue
@@ -340,12 +349,8 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
         if (!mi.parent && deepSens(v) && !o.sensitive) throw new TfError(sensitiveOutput(o))
       })
     }
-    for (const c of m.checks) for (const a of c.asserts) { for (const x of a.body.attrs.values()) run(() => ev.eval(x.expr, mi)); constant(a, 'assert', diags) }
+    for (const c of m.checks) for (const a of c.asserts) { for (const x of a.body.attrs.values()) run(() => ev.eval(x.expr, mi)) }
   }
   return diags
-}
-function constant(b, what, diags) {
-  const e = b.body.attrs.get('condition').expr
-  if (!traversals(e).length) diags.push(err(`Invalid ${what} expression`, 'The condition expression must refer to at least one object from elsewhere in the configuration, or else its result would not be checking anything.', e.range))
 }
 export const sensitiveOutput = o => err('Output refers to sensitive values', 'To reduce the risk of accidentally exporting sensitive data that was intended to be only internal, Terraform requires that any root module output containing sensitive data be explicitly marked as sensitive, to confirm your intent.\n\nIf you do intend to export this data, annotate the output value as sensitive by adding the following argument:\n    sensitive = true', o.block.hdrRange)

@@ -27,6 +27,7 @@ export function applyPlan(o) {
       const i = insts.get(address(mi, res, key))
       const v = i ? object(valsOf(def, i)) : object(Object.entries(def.attrs).map(([n, a]) => [n, unknown(a.type)]))
       v.resource = true
+      v.hidden = def.hidden
       return [key, v]
     })
     return res.count ? tuple(list.map(x => x[1])) : res.forEach ? object(list) : list[0][1]

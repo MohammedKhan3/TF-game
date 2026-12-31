@@ -1,7 +1,8 @@
 // Turns parsed files into a module tree and reports structural errors (the ones `terraform init` also reports).
-import { at, collect, didYouMean, err, fail, warn } from './diag.js'
-import { evalExpr, evalType, NO_REFS, travText } from './eval.js'
-import { parseHCL } from './parser.js'
+import { at, collect, didYouMean, err, fail, TfError, warn } from './diag.js'
+import { evalExpr, evalType, NO_REFS, traversals, travText } from './eval.js'
+import { parseExpr, parseHCL } from './parser.js'
+import { notHere, REAL_ARGUMENTS, REAL_BLOCKS } from './real.js'
 import { parseConstraint, satisfies } from './versions.js'
 import { convert, ConvError, toJS } from './types.js'
 import { BUILTIN, fullSource } from './provider.js'
@@ -12,23 +13,33 @@ export const BACKENDS = {
   http: Object.fromEntries(['address', 'lock_address', 'unlock_address', 'update_method', 'lock_method', 'unlock_method', 'username', 'password', 'skip_cert_verification', 'retry_max'].map(k => [k, false])),
   s3: { bucket: true, key: true, region: true, use_lockfile: false, encrypt: false, profile: false, dynamodb_table: false, workspace_key_prefix: false, acl: false, kms_key_id: false },
 }
-const TOP = { terraform: 0, provider: 1, resource: 2, data: 2, variable: 1, output: 1, locals: 0, module: 1, moved: 0, import: 0, check: 1, removed: 0 }
+const TOP = { terraform: 0, provider: 1, resource: 2, data: 2, variable: 1, output: 1, locals: 0, module: 1, moved: 0, import: 0, check: 1 }
 const LABELS = { 1: ['name'], 2: ['type', 'name'] }
 const META = ['count', 'for_each', 'depends_on', 'provider']
 const NAME = /^[\p{L}_][\p{L}\p{N}_-]*$/u
 
 /** Checks attributes/blocks of a body against {attrs:{name: required}, blocks:[...]}. */
 function schema(b, attrs, blocks, diags) {
-  for (const [n, a] of b.body.attrs) if (!(n in attrs)) diags.push(err('Unsupported argument', `An argument named "${n}" is not expected here.${didYouMean(n, Object.keys(attrs))}`, a.nameRange))
+  for (const [n, a] of b.body.attrs) if (!(n in attrs)) diags.push(unsupportedArg(n, a, Object.keys(attrs).filter(k => !b.body.attrs.has(k)), blocks, b.type))
   for (const [n, req] of Object.entries(attrs)) if (req && !b.body.attrs.has(n)) diags.push(missing(n, b))
-  for (const c of b.body.blocks) if (!blocks.includes(c.type)) diags.push(unsupportedBlock(c, attrs, blocks))
+  for (const c of b.body.blocks) if (!blocks.includes(c.type)) diags.push(unsupportedBlock(c, attrs, blocks, b.type))
+}
+export const unsupportedArg = (n, a, names, blocks = [], where = '') => (REAL_ARGUMENTS[where] ?? []).includes(n) ? notHere(`The argument "${n}" is real Terraform, but it`, '', a.nameRange) : err('Unsupported argument', `An argument named "${n}" is not expected here.${didYouMean(n, names) || (blocks.includes(n) ? ` Did you mean to define a block of type "${n}"?` : '')}`, a.nameRange)
+const REMEDY = {
+  removed: 'Use "terraform state rm" to stop managing an object without destroying it.',
+  cloud: 'Use a "backend" block instead.',
+  dynamic: 'Write the nested blocks out one by one.',
 }
 export const missing = (n, b) => err('Missing required argument', `The argument "${n}" is required, but no definition was found.`, b.openRange)
-export const unsupportedBlock = (c, attrs, blocks = []) => err('Unsupported block type', `Blocks of type "${c.type}" are not expected here.${c.type in attrs ? ` Did you mean to define argument "${c.type}"? If so, use the equals sign to assign it a value.` : didYouMean(c.type, blocks)}`, c.typeRange)
+export const unsupportedBlock = (c, attrs, blocks = [], where = '') => (REAL_BLOCKS[where] ?? []).includes(c.type) ? notHere(`A block of type "${c.type}" is real Terraform, but it`, REMEDY[c.type], c.typeRange) : err('Unsupported block type', `Blocks of type "${c.type}" are not expected here.${c.type in attrs ? ` Did you mean to define argument "${c.type}"? If so, use the equals sign to assign it a value.` : didYouMean(c.type, blocks)}`, c.typeRange)
 
 function literal(a, type, diags) {
   return collect(diags, () => {
-    const v = evalExpr(a.expr, NO_REFS)
+    let v
+    try { v = evalExpr(a.expr, NO_REFS) } catch (e) {
+      if (e instanceof TfError && e.diags.every(d => d.summary === 'Variables not allowed')) e.diags.push(err('Unsuitable value type', 'Unsuitable value: value must be known', a.expr.range))
+      throw e
+    }
     try { return toJS(convert(v, type)) } catch (e) {
       if (!(e instanceof ConvError)) throw e
       return fail('Unsuitable value type', `Unsuitable value: ${e.message.replace(/, but have.*/, '')}`, a.expr.range)
@@ -65,9 +76,9 @@ export class Module {
  * Loads the root module and all children.
  * installed: null = resolve freely (init) or a map callKey -> source written by init.
  */
-export function loadConfig(sources, installed = null) {
+export function loadConfig(sources, installed = null, dir = '') {
   const diags = []
-  const root = new Module([], '')
+  const root = new Module([], dir)
   loadModule(root, sources, installed, diags)
   return { root, diags, rootDiags: root.ownDiags }
 }
@@ -78,7 +89,7 @@ function loadModule(mod, sources, installed, diags) {
     const src = sources[f]
     if (src.diags.some(d => d.severity === 'error')) ok = false
     diags.push(...src.diags)
-    for (const a of src.ast.attrs.values()) diags.push(err('Unsupported argument', `An argument named "${a.name}" is not expected here.`, a.nameRange))
+    for (const a of src.ast.attrs.values()) diags.push(unsupportedArg(a.name, a, [], Object.keys(TOP)))
     for (const b of src.ast.blocks) block(mod, b, diags)
   }
   mod.syntaxOk = ok
@@ -86,13 +97,16 @@ function loadModule(mod, sources, installed, diags) {
   for (const c of mod.calls.values()) loadChild(mod, c, sources, installed, diags)
 }
 
+/** 'local', 'remote', or null when the address is not one that Terraform understands. */
+const sourceKind = s => (/^\.\.?(\/|$)/.test(s) ? 'local' : /::|:\/\/|^(github\.com|bitbucket\.org|gitlab\.com)\/|^git@|^\/|^([\w.-]+\.[\w-]+(:\d+)?\/)?[\w-]+\/[\w-]+\/[a-z0-9]+(\/\/.*)?$/.test(s) ? 'remote' : null)
+
 function loadChild(mod, c, sources, installed, diags) {
   if (c.source === undefined) return
   const key = [...mod.path, c.name].join('.')
   c.key = key
-  if (!/^\.\.?\//.test(c.source)) {
+  if (sourceKind(c.source) !== 'local') {
     if (installed) diags.push(notInstalled(c))
-    else diags.push(err('Failed to download module', `Could not download module "${c.name}" (${c.block.range.file}:${c.block.range.start.line}) source code from "${c.source}": only local module paths ("./..." or "../...") are reachable from this environment.`, c.block.hdrRange))
+    else diags.push(notHere(`Downloading a module from "${c.source}" works in real Terraform, but it`, 'Only local module paths ("./..." or "../...") are available.', c.sourceRange))
     return
   }
   if (installed && !(key in installed)) { diags.push(notInstalled(c)); return }
@@ -103,6 +117,8 @@ function loadChild(mod, c, sources, installed, diags) {
   const dir = joinPath(mod.dir, c.source)
   if (dir === null || !filesIn(sources, dir).length) {
     diags.push(err('Unreadable module directory', `Unable to evaluate directory symlink: lstat ${dir ?? c.source}: no such file or directory`))
+    if (!installed) diags.push(err('Unreadable module directory', `The directory  could not be read for module "${c.name}" at ${c.block.range.file}:${c.block.range.start.line}.`))
+    c.unreadable = true
     return
   }
   if (mod.path.length > 12) return
@@ -111,7 +127,7 @@ function loadChild(mod, c, sources, installed, diags) {
   loadModule(c.child, sources, installed, diags)
   if (!c.child.syntaxOk) return
   // Argument names are part of the module's interface, so they are checked while loading.
-  for (const [n, a] of c.args) if (!c.child.variables.has(n)) diags.push(err('Unsupported argument', `An argument named "${n}" is not expected here.${didYouMean(n, c.child.variables.keys())}`, a.nameRange))
+  for (const [n, a] of c.args) if (!c.child.variables.has(n)) diags.push(err('Unsupported argument', `An argument named "${n}" is not expected here.${didYouMean(n, [...c.child.variables.keys()].filter(k => !c.args.has(k)))}`, a.nameRange))
   for (const v of c.child.variables.values()) if (v.required && !c.args.has(v.name)) c.missing = [...(c.missing ?? []), v.name]
 }
 const notInstalled = c => err('Module not installed', 'This module is not yet installed. Run "terraform init" to install all modules required by this configuration.', c.block.hdrRange)
@@ -138,7 +154,7 @@ function block(mod, b, diags) {
 
 const BLOCKS = {
   terraform(mod, b, diags) {
-    schema(b, { required_version: false, experiments: false }, ['required_providers', 'backend', 'cloud', 'provider_meta'], diags)
+    schema(b, { required_version: false }, ['required_providers', 'backend'], diags)
     const rv = b.body.attrs.get('required_version')
     if (rv) {
       const text = literal(rv, 'string', diags)
@@ -148,7 +164,6 @@ const BLOCKS = {
     }
     for (const c of b.body.blocks) {
       if (c.type === 'required_providers') requiredProviders(mod, c, diags)
-      if (c.type === 'cloud') diags.push(err('Unsupported block type', 'HCP Terraform is not reachable from this environment. Use a "backend" block instead.', c.typeRange))
       if (c.type === 'backend') {
         if (c.labels.length !== 1) { checkLabels(c, 1, diags); continue }
         if (mod.backend) diags.push(err('Duplicate backend configuration', `A module may have only one backend configuration. The backend was previously configured at ${at(mod.backend.block.hdrRange)}.`, c.hdrRange))
@@ -172,12 +187,13 @@ const BLOCKS = {
     const [name] = b.labels
     if (!NAME.test(name)) diags.push(badName('variable', b.labelRanges[0]))
     if (['source', 'version', 'providers', 'count', 'for_each', 'lifecycle', 'depends_on', 'locals'].includes(name)) diags.push(err('Invalid variable name', `The variable name "${name}" is reserved due to its special meaning inside module blocks.`, b.labelRanges[0]))
-    schema(b, { type: false, default: false, description: false, sensitive: false, nullable: false, ephemeral: false }, ['validation'], diags)
+    schema(b, { type: false, default: false, description: false, sensitive: false, nullable: false }, ['validation'], diags)
     const old = mod.variables.get(name)
     if (old) { diags.push(err('Duplicate variable declaration', `A variable named "${name}" was already declared at ${at(old.block.hdrRange)}. Variable names must be unique within a module.`, b.hdrRange)); return }
     const A = n => b.body.attrs.get(n)
     const v = { name, block: b, type: 'dynamic', required: !A('default'), default: null, sensitive: false, validations: [] }
     if (A('type')) v.type = collect(diags, () => evalType(A('type').expr), 'dynamic')
+    v.literal = !A('type') || typeof v.type === 'string' && v.type !== 'dynamic' // values given as text are not parsed as expressions
     if (A('description')) v.description = literal(A('description'), 'string', diags)
     if (A('sensitive')) v.sensitive = literal(A('sensitive'), 'bool', diags)
     v.nullable = A('nullable') ? literal(A('nullable'), 'bool', diags) : true
@@ -190,13 +206,13 @@ const BLOCKS = {
         }
       })
     }
-    for (const c of b.body.blocks) if (c.type === 'validation') { schema(c, { condition: true, error_message: true }, [], diags); if (c.body.attrs.size === 2) v.validations.push(c) }
+    for (const c of b.body.blocks) if (c.type === 'validation') { if (checkRule(c, diags)) v.validations.push(c); selfCheck(name, c, diags) }
     mod.variables.set(name, v)
   },
   output(mod, b, diags) {
     const [name] = b.labels
     if (!NAME.test(name)) diags.push(badName('output', b.labelRanges[0]))
-    schema(b, { value: true, description: false, sensitive: false, depends_on: false, ephemeral: false }, ['precondition'], diags)
+    schema(b, { value: true, description: false, sensitive: false, depends_on: false }, ['precondition'], diags)
     const old = mod.outputs.get(name)
     if (old) { diags.push(err('Duplicate output definition', `An output named "${name}" was already defined at ${at(old.block.hdrRange)}. Output names must be unique within a module.`, b.hdrRange)); return }
     const A = n => b.body.attrs.get(n)
@@ -218,9 +234,14 @@ const BLOCKS = {
     const A = n => b.body.attrs.get(n)
     const c = { name, block: b, args: new Map([...b.body.attrs].filter(([k]) => !['source', 'version', 'count', 'for_each', 'depends_on', 'providers'].includes(k))) }
     for (const x of b.body.blocks) diags.push(unsupportedBlock(x, {}))
+    if (A('ignore_nested_deprecations')) { diags.push(unsupportedArg('ignore_nested_deprecations', A('ignore_nested_deprecations'), [], [], 'module')); c.args.delete('ignore_nested_deprecations') }
     if (!A('source')) diags.push({ ...missing('source', b), phase: 'modules' })
     else {
       c.source = literal(A('source'), 'string', diags)
+      if (c.source !== undefined && !sourceKind(c.source)) {
+        diags.push(err('Invalid module source address', `Terraform failed to determine your intended installation method for remote module package "${c.source}".\n\nIf you intended this as a path relative to the current module, use "./${c.source}" instead. The "./" prefix indicates that the address is a relative filesystem path.`, A('source').expr.range, { phase: 'modules' }))
+        c.source = undefined
+      }
       c.sourceRange = A('source').expr.range
     }
     repetition(c, b, diags, 'modules')
@@ -237,7 +258,7 @@ const BLOCKS = {
     else if (f && t) diags.push(err('Invalid expression', 'A single static variable reference is required: only attribute access and indexing with constant keys. No calculations, function calls, template expressions, etc are allowed here.', (f.k === 'trav' ? t : f).range))
   },
   import(mod, b, diags) {
-    schema(b, { to: true, id: true, provider: false, for_each: false }, [], diags)
+    schema(b, { to: true, id: true }, [], diags)
     if (mod.parent) { diags.push(err('Invalid import configuration', 'An import block was detected in a child module. Import blocks are only allowed in the root module.', b.hdrRange)); return }
     const to = b.body.attrs.get('to')?.expr
     if (to && to.k !== 'trav') diags.push(err('Invalid expression', 'A single static variable reference is required.', to.range))
@@ -245,11 +266,30 @@ const BLOCKS = {
   },
   check(mod, b, diags) {
     const asserts = b.body.blocks.filter(c => c.type === 'assert')
-    if (!asserts.length) diags.push(err('Zero assert blocks', 'Check blocks must have at least one assert block.', b.hdrRange))
-    for (const c of asserts) schema(c, { condition: true, error_message: true }, [], diags)
-    mod.checks.push({ name: b.labels[0], block: b, asserts: asserts.filter(c => c.body.attrs.size === 2) })
+    schema(b, {}, ['assert'], diags)
+    const good = asserts.filter(c => checkRule(c, diags))
+    if (!good.length) diags.push(err('Zero assert blocks', 'Check blocks must have at least one assert block.', b.hdrRange))
+    mod.checks.push({ name: b.labels[0], block: b, asserts: good })
   },
-  removed: (mod, b, diags) => diags.push(err('Unsupported block type', 'The "removed" block is not available in this environment. Use "terraform state rm" to stop managing an object without destroying it.', b.typeRange)),
+}
+
+/** Checks a validation, precondition, postcondition or assert block. Returns whether it can be used. */
+function checkRule(c, diags) {
+  const n = diags.length
+  schema(c, { condition: true, error_message: true }, [], diags)
+  const e = c.body.attrs.get('condition')?.expr
+  if (e && !traversals(e).length) diags.push(err(`Invalid ${c.type} expression`, 'The condition expression must refer to at least one object from elsewhere in the configuration, or else its result would not be checking anything.', e.range))
+  return diags.length === n
+}
+function selfCheck(name, c, diags) {
+  const e = c.body.attrs.get('condition')?.expr
+  if (e && !traversals(e).some(t => t.root === 'var' && t.steps[0]?.name === name)) diags.push(err('Invalid variable validation condition', `The condition for variable "${name}" must refer to var.${name} in order to test incoming values.`, e.range))
+}
+/** A reference written in quotes: deprecated, but still understood. */
+function quotedRef(i, diags) {
+  diags.push(warn('Quoted references are deprecated', 'In this context, references are expected literally rather than in quotes. Terraform 0.11 and earlier required quotes, but quoted references are now deprecated and will be removed in a future version of Terraform. Remove the quotes surrounding this reference to silence this warning.', i.range))
+  const e = collect([], () => parseExpr(i.v))
+  return e?.k === 'trav' ? { ...e, range: i.range } : null
 }
 
 function requiredProviders(mod, c, diags) {
@@ -280,7 +320,7 @@ function dependsOn(b, diags) {
   const out = []
   for (const i of a.expr.items) {
     if (i.k === 'trav') out.push(i)
-    else if (i.k === 'lit' && typeof i.v === 'string') diags.push(warn('Quoted references are deprecated', 'In this context, references are expected literally rather than in quotes. Terraform 0.11 and earlier required quotes, but quoted references are now deprecated and will be removed in a future version of Terraform. Remove the quotes surrounding this reference to silence this warning.', i.range))
+    else if (i.k === 'lit' && typeof i.v === 'string') { const t = quotedRef(i, diags); if (t) out.push(t) }
     else diags.push(err('Invalid expression', 'A single static variable reference is required: only attribute access and indexing with constant keys. No calculations, function calls, template expressions, etc are allowed here.', i.range))
   }
   return out
@@ -318,16 +358,16 @@ function lifecycle(r, l, diags) {
   if (ig?.k === 'trav' && ig.root === 'all') lc.ignore = 'all'
   else if (ig?.k === 'tuple') {
     for (const i of ig.items) {
-      if (i.k === 'trav') lc.ignore.push({ name: i.root, steps: i.steps, range: i.range })
-      else diags.push(err('Invalid expression', 'A single static variable reference is required: only attribute access and indexing with constant keys. No calculations, function calls, template expressions, etc are allowed here.', i.range))
+      const t = i.k === 'lit' && typeof i.v === 'string' ? quotedRef(i, diags) : i
+      if (t?.k === 'trav') lc.ignore.push({ name: t.root, steps: t.steps, range: i.range })
+      else if (t) diags.push(err('Invalid expression', 'A single static variable reference is required: only attribute access and indexing with constant keys. No calculations, function calls, template expressions, etc are allowed here.', i.range))
     }
   } else if (ig) diags.push(err('Invalid expression', 'A static list expression is required.', ig.range))
   const tr = A('replace_triggered_by')?.expr
   if (tr?.k === 'tuple') lc.triggeredBy = tr.items.filter(i => i.k === 'trav')
   for (const c of l.body.blocks) {
     if (c.type !== 'precondition' && c.type !== 'postcondition') continue
-    schema(c, { condition: true, error_message: true }, [], diags)
-    if (c.body.attrs.size === 2) lc[`${c.type}s`].push(c)
+    if (checkRule(c, diags)) lc[`${c.type}s`].push(c)
   }
 }
 

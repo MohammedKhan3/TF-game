@@ -15,7 +15,7 @@ test('init selects provider versions and honours the lock file', () => {
   assert.match(text(r), /Finding slate-co\/slate versions matching "~> 2\.0"/)
   assert.match(text(r), /Installed slate-co\/slate v2\.1\.0/)
   assert.match(ws.files[LOCKFILE], /version\s+= "2\.1\.0"/)
-  assert.match(text(ok(ws, 'terraform init')), /Reusing previous version of slate-co\/slate from the dependency lock file/)
+  assert.match(text(ok(ws, 'terraform init')), /Reusing version [\d.]+ of slate-co\/slate from the dependency lock file/)
   edit(ws, LAMP, HEADER.replace('~> 2.0', '~> 1.0'))
   assert.equal(ws.run('terraform plan').ok, false)
   assert.match(text(ws.run('terraform init')), /must use terraform[\s│]+init -upgrade/)
@@ -23,7 +23,7 @@ test('init selects provider versions and honours the lock file', () => {
   edit(ws, LAMP, HEADER.replace('~> 2.0', '>= 9.0'))
   assert.match(text(ws.run('terraform init -upgrade')), /no available releases match the given constraints/)
   edit(ws, LAMP, HEADER.replace('slate-co/slate', 'slate-co/slat'))
-  assert.match(text(ws.run('terraform init')), /does not have a[\s│]+provider named/)
+  assert.match(text(ws.run('terraform init')), /this simulator has no provider named/)
 })
 test('required_version is checked', () => {
   const ws = workspace('', { files: { 'v.tf': 'terraform {\n  required_version = ">= 99.0"\n}\n' } })

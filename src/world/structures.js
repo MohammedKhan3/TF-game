@@ -38,8 +38,11 @@ defineStructure('reach_bridge', {
     const { x, y } = e
     const m = mix(th.metal, th.pale, 0.12)
     // Water main slung under the deck
-    g.fillStyle = steel(g, y + 21, y + 33, mix(th.metal, '#6f8f98', 0.4)); g.fillRect(x - 10, y + 21, w + 20, 12)
-    for (let i = 0; i <= w; i += 64) { g.fillStyle = shade(th.metal, -0.25); rr(g, x + i - 4, y + 19, 8, 16, 1.5); g.fill(); g.fillStyle = alpha(th.pale, 0.35); g.fillRect(x + i - 3.4, y + 20, 1.2, 14) }
+    const main = mix(th.metal, '#5fa8a4', 0.42)
+    g.fillStyle = linear(g, 0, y + 19, 0, y + 35, [[0, shade(main, -0.45)], [0.28, shade(main, 0.38)], [0.55, main], [1, shade(main, -0.62)]]); g.fillRect(x - 10, y + 19, w + 20, 16)
+    for (let i = 0; i <= w; i += 64) { const fx = x + Math.min(i, w); g.fillStyle = steel(g, y + 16, y + 38, shade(main, -0.1)); rr(g, fx - 5, y + 16, 10, 22, 2); g.fill(); g.fillStyle = 'rgba(0,0,0,.5)'; for (const d of [20, 27, 34]) dot(g, fx, y + d, 1.1); g.strokeStyle = shade(th.metal, -0.3); g.lineWidth = 1.6; line(g, fx, y + 10, fx, y + 17) }
+    // Sight glasses: the water can be seen going by (see live)
+    for (let i = 32; i < w; i += 64) { g.fillStyle = '#06181b'; rr(g, x + i - 13, y + 23, 26, 7, 3.5); g.fill(); g.strokeStyle = shade(main, 0.3); g.lineWidth = 1; g.stroke() }
     // Truss: bottom chord deepens towards the middle
     const depth = i => 15 + Math.sin(Math.PI * clamp(i / w, 0, 1)) * Math.min(18, w * 0.06)
     g.lineCap = 'round'
@@ -61,12 +64,21 @@ defineStructure('reach_bridge', {
     for (const h of [24, 14]) for (let i = 0; i < w; i += 64) { const a = x + clamp(i, 3, w - 3); const b = x + clamp(i + 64, 3, w - 3); g.beginPath(); g.moveTo(a, y - h); g.quadraticCurveTo((a + b) / 2, y - h + 6, b, y - h); g.stroke() }
     for (let i = 0; i <= w; i += 128) { const px = x + Math.min(4 + i, w - 4); g.fillStyle = shade(m, -0.3); g.fillRect(px - 1, y - 34, 2, 8); lampHead(g, px, y - 37, th, true, 0.5, '#ffcf7a') }
   },
+  live(g, e, s, th, geo, t) { // water only runs when the main meets its other half
+    const w = s.w * TILE
+    const full = !e.span || s.w >= e.span
+    if (!full) { const k = (t * 0.9) % 1; g.fillStyle = alpha('#9ff5ea', 0.8 * (1 - k)); for (const d of [0, 0.37]) { const q = (k + d) % 1; g.beginPath(); g.ellipse(e.x + w + 9, e.y + 36 + q * q * 130, 1.5, 3 + q * 3, 0, 0, TAU); g.fill() } return }
+    g.save(); g.globalCompositeOperation = 'lighter'
+    for (let i = 32; i < w; i += 64) { const x = e.x + i; g.fillStyle = 'rgba(79,227,208,.34)'; rr(g, x - 12, e.y + 24, 24, 5, 2.5); g.fill(); g.fillStyle = 'rgba(190,255,246,.85)'; for (const d of [0, 11]) { const q = (t * 26 + d + i) % 22; g.fillRect(x - 11 + q, e.y + 25 + (d ? 2 : 0), Math.min(6, 22 - q), 1.2) } }
+    g.restore()
+  },
 })
 
 // ---------------------------------------------------------------- lamp: post, hook or wall lamp; its reach is its brightness
 defineStructure('reach_lamp', {
   assemble: { axis: 'y', size: 20 },
   geom(e, s) {
+    if (e.mount === 'great') { const y = e.y - 160; return { box: { x: e.x - 34, y: y - 40, w: 68, h: 76 }, lamp: { x: e.x, y }, lights: [{ x: e.x, y, r: 250 + s.radius * 58, color: '#ffbe5c', power: 1, flicker: 0.04 }], label: { x: e.x, y: y - 52 }, ring: { x: e.x, y, r: s.radius * TILE } } }
     const hang = e.mount === 'hook'
     const h = e.h ?? 100
     const lx = hang ? e.x : e.x + 15
@@ -75,6 +87,7 @@ defineStructure('reach_lamp', {
   },
   paint(g, e, s, th, geo) {
     const m = mix(th.metal, th.light, 0.12)
+    if (e.mount === 'great') { g.save(); g.translate(geo.lamp.x, geo.lamp.y); g.scale(2.1, 2.1); lampHead(g, 0, 0, th, true, 1, '#ffc566'); g.strokeStyle = '#fff3cf'; g.lineWidth = 0.7; for (const d of [-3, 3]) line(g, d, -6.5, d * 0.85, 7.5); g.restore(); return }
     if (e.mount === 'hook') { g.strokeStyle = shade(m, -0.3); g.lineWidth = 2; line(g, e.x, e.y - 6, e.x, geo.lamp.y - 12); g.fillStyle = shade(m, -0.2); rr(g, e.x - 7, e.y - 7, 14, 5, 1); g.fill() } else {
       const h = e.h ?? 100
       g.fillStyle = upright(g, e.x - 4, 8, m); poly(g, [[e.x - 4, e.y], [e.x - 2.2, e.y - h + 8], [e.x + 2.2, e.y - h + 8], [e.x + 4, e.y]]); g.fill()
@@ -84,9 +97,16 @@ defineStructure('reach_lamp', {
     }
     lampHead(g, geo.lamp.x, geo.lamp.y, th, true, 1.05)
   },
-  live(g, e, s, th, geo, t) { g.save(); g.globalCompositeOperation = 'lighter'; glow(g, geo.lamp.x, geo.lamp.y, 26 + Math.sin(t * 7 + e.x) * 1.5, '#ffd98a', 0.75); g.restore() },
+  live(g, e, s, th, geo, t) { if (e.mount === 'great') { greatRays(g, geo.lamp, s.radius, t); return } g.save(); g.globalCompositeOperation = 'lighter'; glow(g, geo.lamp.x, geo.lamp.y, 26 + Math.sin(t * 7 + e.x) * 1.5, '#ffd98a', 0.75); g.restore() },
 })
 const th0 = (e, c) => e.color ?? c
+/** Slow beams of the great lamp: as long as it is bright. */
+function greatRays(g, { x, y }, n, t) {
+  g.save(); g.globalCompositeOperation = 'lighter'
+  glow(g, x, y, 78 + n * 6 + Math.sin(t * 5) * 3, '#ffd98a', 0.8)
+  for (const d of [-1, 1]) { const a = Math.sin(t * 0.35) * 0.07 + (d < 0 ? Math.PI + 0.06 : -0.06); const L = 170 + n * 46; g.fillStyle = radial(g, x, y, L, [alpha('#ffe2a0', 0.34), alpha('#ffcf7a', 0.1), alpha('#ffcf7a', 0)]); poly(g, [[x, y - 9], [x + Math.cos(a - 0.12) * L, y + Math.sin(a - 0.12) * L], [x + Math.cos(a + 0.12) * L, y + Math.sin(a + 0.12) * L], [x, y + 9]]); g.fill() }
+  g.restore()
+}
 
 // ---------------------------------------------------------------- cistern: water surface in a basin
 defineStructure('reach_cistern', {

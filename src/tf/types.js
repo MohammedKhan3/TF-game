@@ -134,10 +134,28 @@ export class ConvError extends Error {
 const inPath = (seg, fn) => {
   try { return fn() } catch (e) { if (e instanceof ConvError) e.path = seg + e.path; throw e }
 }
-const mismatch = (val, t) => {
-  const have = kind(val.t)
-  const want = typeName(t)
-  throw new ConvError(isPrim(t) || isPrim(have) ? `${want} required, but have ${typeName(val.t)}` : `${want} required`)
+const mismatch = (val, t) => { throw new ConvError(why(val.t, t)) }
+const dyn = t => (t.e === 'dynamic' ? `${t.k} of dynamic` : typeName(t))
+/** Says why values of one type can never become another one, in the words of the CLI. */
+function why(from, to) {
+  const need = `${typeName(to)} required`
+  const both = `${isPrim(to) ? to : dyn(to)} required, but have ${typeName(from)}`
+  if (isPrim(from) || isPrim(to)) return isPrim(from) === isPrim(to) && to !== 'string' && from === 'string' ? need : both
+  if (from.k === 'object' && to.k === 'object') {
+    const missing = Object.keys(to.a).filter(k => !(k in from.a) && !(to.opt && k in to.opt)).sort().map(k => JSON.stringify(k))
+    if (missing.length) return missing.length === 1 ? `attribute ${missing[0]} is required` : `attributes ${missing.length > 2 ? `${missing.slice(0, -1).join(', ')},` : missing[0]} and ${missing.at(-1)} are required`
+    const k = Object.keys(to.a).find(n => n in from.a && !convertible(from.a[n], to.a[n]))
+    return `attribute ${JSON.stringify(k)}: ${why(from.a[k], to.a[k])}`
+  }
+  const structure = from.k === 'tuple' || from.k === 'object'
+  if (structure && to.e === 'dynamic' && isSeq(from) === isSeq(to) && to.k !== 'tuple') return `all ${to.k} elements must have the same type`
+  if (structure && ['list', 'set', 'map'].includes(to.k)) {
+    if (isSeq(from) !== isSeq(to)) return need
+    const [n, t] = (from.k === 'tuple' ? from.e.map((x, i) => [i, x]) : Object.entries(from.a)).find(([, x]) => !convertible(x, to.e))
+    return `element ${JSON.stringify(n)}: ${why(t, to.e)}`
+  }
+  if (!structure && ['list', 'set', 'map'].includes(to.k)) return isSeq(from) !== isSeq(to) ? need : `incorrect ${to.k} element type: ${why(from.e, to.e)}`
+  return from.k === 'tuple' && to.k === 'object' ? both : need
 }
 
 /** Converts a value to a type following Terraform's rules or throws ConvError. */
@@ -150,21 +168,19 @@ function convert0(val, t) {
   if (val.v === null) return new Val(t, null)
   if (typeEq(val.t, t) && !(t.k === 'object' && t.opt) && !hasOpt(t)) return val
   const from = kind(val.t)
-  if (!val.known) {
-    if (from !== 'dynamic' && !convertible(val.t, t)) mismatch(val, t)
-    return new Val(t, UNK)
-  }
+  if (from !== 'dynamic' && !convertible(val.t, t)) mismatch(val, t)
+  if (!val.known) return new Val(t, UNK)
   if (isPrim(t)) {
     if (!isPrim(val.t)) mismatch(val, t)
     if (t === 'string') return str(val.t === 'number' ? numToString(val.v) : String(val.v))
     if (t === 'number') {
       if (val.t !== 'string') mismatch(val, t)
-      if (!/^\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*$/.test(val.v)) throw new ConvError('a number is required')
+      if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(val.v)) throw new ConvError('a number is required')
       return num(Number(val.v))
     }
     if (val.t !== 'string') mismatch(val, t)
     if (val.v === 'true' || val.v === 'false') return bool(val.v === 'true')
-    throw new ConvError('a bool is required')
+    throw new ConvError(`a bool is required${['True', 'TRUE', '1', 'False', 'FALSE', '0'].includes(val.v) ? `; to convert from string, use lowercase "${['True', 'TRUE', '1'].includes(val.v)}"` : ''}`)
   }
   if (t.k === 'list' || t.k === 'set') {
     if (!isSeq(val.t)) mismatch(val, t)
@@ -195,7 +211,7 @@ function convert0(val, t) {
     const x = val.v.get(k)
     if (x === undefined || (x.v === null && t.opt?.[k])) {
       if (!(t.opt && k in t.opt)) {
-        if (x === undefined) throw new ConvError(`attribute "${k}" is required`)
+        if (x === undefined) throw new ConvError(`map has no element for required attribute "${k}"`)
         out.push([k, new Val(t.a[k], null)])
       } else out.push([k, t.opt[k] ? convert(t.opt[k], t.a[k]) : new Val(t.a[k], null)])
     } else out.push([k, inPath(`.${k}`, () => convert(x, t.a[k]))])
@@ -205,9 +221,13 @@ function convert0(val, t) {
 const hasOpt = t => typeof t !== 'string' && (t.k === 'object' ? !!t.opt || Object.values(t.a).some(hasOpt) : t.k === 'tuple' ? t.e.some(hasOpt) : hasOpt(t.e))
 function convertible(from, to) {
   if (to === 'dynamic' || from === 'dynamic') return true
-  if (isPrim(to)) return isPrim(from) && (to === 'string' || from === 'string' || from === to)
-  if (isSeq(to)) return isSeq(from)
-  return isMapLike(from)
+  if (isPrim(to) || isPrim(from)) return isPrim(from) && isPrim(to) && (to === 'string' || from === 'string' || from === to)
+  if (to.k === 'tuple') return from.k === 'tuple' && from.e.length === to.e.length && from.e.every((x, i) => convertible(x, to.e[i]))
+  if (to.k === 'object') return from.k === 'map' ? Object.values(to.a).every(x => convertible(from.e, x)) : from.k === 'object' && Object.keys(to.a).every(k => (k in from.a ? convertible(from.a[k], to.a[k]) : !!to.opt && k in to.opt))
+  if (isSeq(to) !== isSeq(from)) return false
+  if (from.k !== 'tuple' && from.k !== 'object') return convertible(from.e, to.e)
+  const items = from.k === 'tuple' ? from.e : Object.values(from.a)
+  return to.e === 'dynamic' ? !items.length || unify(items) !== null : items.every(x => convertible(x, to.e))
 }
 
 /** Plain JS -> Val. With a type the value is converted; without one tuples/objects are inferred. */

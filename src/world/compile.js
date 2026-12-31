@@ -31,10 +31,10 @@ export function compile(ch, L) {
 
   // --- scripts
   const ACT = {
-    say: id => ({ say: need(says, id, 'dialogue') }), bark: id => ({ bark: need(says, id, 'dialogue') }), keys: k => ({ keys: k }), card: () => ({ card: true }), nib: o => ({ nib: o }), shake: n => ({ shake: n }), cinematic: id => ({ cinematic: id }), achievement: id => ({ achievement: id }), checkpoint: id => ({ checkpoint: spot(id) }), lore: id => ({ lore: need(ch.lore ?? {}, id, 'lore') }), flag: f => ({ flag: f }), quest: t => ({ quest: t || null }),
+    say: id => ({ say: need(says, id, 'dialogue') }), bark: id => ({ bark: need(says, id, 'dialogue') }), keys: k => ({ keys: k }), card: () => ({ card: true }), nib: o => ({ nib: o }), shake: n => ({ shake: n }), cinematic: id => ({ cinematic: id }), achievement: id => ({ achievement: id }), checkpoint: id => ({ checkpoint: spot(id) }), lore: id => ({ lore: need(ch.lore ?? {}, id, 'lore') }), flag: (f, value = true) => ({ flag: f, value }), quest: t => ({ quest: t || null }),
     give: id => (id.startsWith('fragment.') ? { give: fragment(id) } : { flag: `item:${need(ch.items ?? {}, id, 'item')}` }),
     event: id => ({ event: need(def.events ?? {}, id, 'event') }), sfx: n => ({ sound: n }), mood: m => ({ nib: { mood: m } }), look: id => ({ nib: { look: spot(id) } }),
-    frame: (r, s = 2) => ({ camera: rect(r), time: s }), wait: s => ({ wait: s, blocks: true }), pose: p => ({ pose: p }), page: w => ({ slate: need(def.workspaces, w, 'page') }), end: () => ({ complete: true }),
+    frame: (r, s = 2) => ({ camera: rect(r), time: s }), wait: s => ({ wait: s, blocks: true }), beat: s => ({ beat: s }), pose: p => ({ pose: p }), page: w => ({ slate: need(def.workspaces, w, 'page') }), end: () => ({ complete: true }),
   }
   const acts = a => list(a).map(q => {
     if (typeof q === 'function') return q
@@ -99,7 +99,7 @@ export function compile(ch, L) {
       if (post) need(def.workspaces, post.ws, 'page')
       const page = post?.ws ?? Object.keys(def.workspaces)[0]
       const open = a => [...a.filter(q => !q.slate), { slate: page, from: id }]
-      add('terminal', id, { ...o, ws: page, frame: post?.frame, scripted: true, do: [{ if: `spot:${id}`, then: open(again), else: [{ flag: `spot:${id}` }, ...(post?.later ? first.filter(q => !q.slate) : open(first))] }] })
+      add('terminal', id, { ...o, dock: ch.slate?.needs, holds: !!post?.later, ws: page, frame: post?.frame, scripted: true, do: [{ if: `spot:${id}`, then: open(again), else: [{ flag: `spot:${id}` }, ...(post?.later ? first.filter(q => !q.slate) : open(first))] }] })
     }
     else if (kind === 'gift' && !d.stay) add('pickup', id, { ...o, fragment: ref?.startsWith('fragment.') ? fragment(ref) : undefined, do: first.filter(a => !a.give) })
     else if (kind === 'npc') add('npc', id, { ...o, who: d.who ?? id.replace(/\d+$/, ''), do: script })
@@ -147,6 +147,7 @@ export function compile(ch, L) {
   if (k.sky?.stars !== undefined) theme.stars = k.sky.stars
   // Sky: two colours, and the glow on the horizon if it should differ from the theme's. `ridges` names the silhouettes.
   if (k.sky?.top) { const [t, b] = [k.sky.top, k.sky.bottom ?? THEMES[base].sky[2]]; theme.sky = [t, mix(t, b, 0.3), mix(t, b, 0.72), mix(b, k.sky.horizon ?? THEMES[base].sky[4], 0.4), k.sky.horizon ?? THEMES[base].sky[4]] }
+  if (k.sky?.landmark) theme.landmark = k.sky.landmark
   if (k.sky?.ridges) theme.feature = { terraces: 'pylons' }[k.sky.ridges] ?? k.sky.ridges
   if (k.terrain) theme.style = TERRAIN.includes(k.terrain) ? k.terrain : fail(`unknown terrain "${k.terrain}"`)
   for (const [p] of k.props ?? []) if (!PROPS[p]) fail(`unknown prop "${p}"`)

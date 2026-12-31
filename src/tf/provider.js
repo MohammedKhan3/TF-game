@@ -34,11 +34,12 @@ function resourceDef(type, d) {
 const terraformData = {
   type: 'terraform_data',
   attrs: {
-    id: { type: 'string', computed: true },
+    id: { type: 'string', computed: true, readOnly: true },
     input: { type: 'dynamic' },
     output: { type: 'dynamic', computed: true, recomputeOn: ['input'] },
     triggers_replace: { type: 'dynamic', forceNew: true, quiet: true },
   },
+  hidden: 1, // an internal attribute that shows up only when attributes are counted
   virtual: true, // exists only in state: never drifts and has no cloud object
   uuid: true,
   duration: 0,

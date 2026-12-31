@@ -1,6 +1,7 @@
 // Expression evaluator. A scope provides resolve(trav) for references; `for` variables are layered on top.
 import { at, collect, didYouMean, fail, TfError } from './diag.js'
-import { callFunction, FnError, functionNames, functions, signature } from './functions.js'
+import { callFunction, FnError, functions, signature } from './functions.js'
+import { notHere, REAL_FUNCTIONS } from './real.js'
 import {
   Val, UNK, bool, convert, ConvError, deepKnown, deepSens, equal, fromJS, isMapLike, isPrim, isSeq, kind, mark, nul, num, object, str, tuple,
   typeName, unify, unknown,
@@ -37,7 +38,7 @@ function describe(v, quiet) {
   if (!v.known) return v.t === 'dynamic' ? 'will be known only after apply' : `is a ${typeName(v.t)}, known only after apply`
   if (v.v === null) return 'is null'
   if (isPrim(v.t)) return `is ${typeof v.v === 'string' ? JSON.stringify(v.v) : v.v}`
-  if (v.t.k === 'object') return v.v.size ? `is object with ${v.v.size === 1 ? `1 attribute ${JSON.stringify([...v.v.keys()][0])}` : plural(v.v.size, 'attribute')}` : 'is object with no attributes'
+  if (v.t.k === 'object') return v.v.size ? `is object with ${v.v.size === 1 ? `1 attribute ${JSON.stringify([...v.v.keys()][0])}` : plural(v.v.size + (v.hidden ?? 0), 'attribute')}` : 'is object with no attributes'
   const n = Array.isArray(v.v) ? v.v.length : v.v.size
   return n ? `is ${typeName(v.t)} with ${plural(n, 'element')}` : `is empty ${typeName(v.t)}`
 }
@@ -63,7 +64,9 @@ export function valueNotes(e, scope) {
   }
   return [...out].sort()
 }
-const oops = (summary, detail, range, e, scope, first) => fail(summary, detail, range, { values: [...(first ? [first] : []), ...valueNotes(e, scope)] })
+const oops = (summary, detail, range, e, scope, first, extra) => fail(summary, detail, range, { values: [...(first ? [first] : []), ...valueNotes(e, scope)], ...extra })
+/** The text of a string literal, without its quotes. */
+const contentRange = ({ k, v, range: r }) => (k !== 'lit' || typeof v !== 'string' || r.end.off - r.start.off < 3 ? r : { ...r, start: { ...r.start, col: r.start.col + 1, off: r.start.off + 1 }, end: { ...r.end, col: r.end.col - 1, off: r.end.off - 1 } })
 
 /** All free traversals of an expression (excluding `for` variables). */
 export function traversals(e, bound = new Set(), out = []) {
@@ -113,7 +116,7 @@ function attr(v, s, e, scope) {
     return v.v.has(s.name) ? mark(v.v.get(s.name), v.s) : oops('Invalid index', 'The given key does not identify an element in this collection value.', s.range, e, scope)
   }
   const el = v.t.e
-  if (k !== 'tuple' && el !== 'dynamic' && !['object', 'map'].includes(kind(el))) oops('Unsupported attribute', 'This value does not have any attributes.', s.range, e, scope)
+  if (k === 'tuple' || kind(el) !== 'object') oops('Unsupported attribute', 'This value does not have any attributes.', s.range, e, scope)
   return oops('Unsupported attribute', k === 'set'
     ? "Can't access attributes on a set of objects. Did you mean to access an attribute across all elements of the set?"
     : `Can't access attributes on a list of objects. Did you mean to access attribute "${s.name}" for a specific element of the list, or across all elements of the list?`, s.range, e, scope)
@@ -179,8 +182,8 @@ function evalObject(e, scope) {
 }
 const iterScope = (scope, e, k, v) => ({ ...scope, locals: new Map([...(scope.locals ?? []), ...(e.keyVar ? [[e.keyVar, k]] : []), [e.valVar, v]]) })
 function entries(coll, e, scope) {
-  if (coll.v === null) oops('Iteration over null value', "A null value cannot be used as the collection in a 'for' expression.", e.coll.range, e.coll, scope)
-  if (isPrim(coll.t)) oops('Iteration over non-iterable value', `A value of type ${coll.t} cannot be used as the collection in a 'for' expression.`, e.coll.range, e.coll, scope)
+  if (coll.v === null) oops('Iteration over null value', "A null value cannot be used as the collection in a 'for' expression.", e.coll.range, e.coll, scope, null, { within: e.range })
+  if (isPrim(coll.t)) oops('Iteration over non-iterable value', `A value of type ${coll.t} cannot be used as the collection in a 'for' expression.`, e.coll.range, e.coll, scope, null, { within: e.range })
   if (Array.isArray(coll.v)) return coll.v.map((v, i) => [coll.t.k === 'set' ? v : num(i), v])
   return [...coll.v].map(([k, v]) => [str(k), v])
 }
@@ -197,8 +200,8 @@ function evalFor(e, scope) {
       const c = evalExpr(e.cond, sc)
       sens ||= c.s
       let b
-      try { b = convert(c, 'bool') } catch { oops("Invalid 'for' condition", "The 'if' clause value is invalid: a bool is required.", e.cond.range, e.cond, sc) }
-      if (b.v === null) oops("Invalid 'for' condition", "The value of the 'if' clause must not be null.", e.cond.range, e.cond, sc)
+      try { b = convert(c, 'bool') } catch { oops("Invalid 'for' condition", "The 'if' clause value is invalid: a bool is required.", e.cond.range, e.cond, sc, null, { within: e.range }) }
+      if (b.v === null) oops("Invalid 'for' condition", "The value of the 'if' clause must not be null.", e.cond.range, e.cond, sc, null, { within: e.range })
       if (!b.known) { unk = true; continue }
       if (!b.v) continue
     }
@@ -207,11 +210,11 @@ function evalFor(e, scope) {
     const key = evalExpr(e.key, sc)
     sens ||= key.s
     if (!key.known) { unk = true; continue }
-    if (key.v === null) oops('Invalid object key', 'Key expression in \'for\' expression must not produce a null value.', e.key.range, e.key, sc)
+    if (key.v === null) oops('Invalid object key', 'Key expression in \'for\' expression must not produce a null value.', e.key.range, e.key, sc, null, { within: e.range })
     let ks
-    try { ks = convert(key, 'string').v } catch { oops('Invalid object key', 'The key expression produced an invalid result: string required.', e.key.range, e.key, sc) }
+    try { ks = convert(key, 'string').v } catch { oops('Invalid object key', 'The key expression produced an invalid result: string required.', e.key.range, e.key, sc, null, { within: e.range }) }
     if (e.group) obj.set(ks, [...(obj.get(ks) ?? []), val])
-    else if (obj.has(ks)) oops('Duplicate object key', `Two different items produced the key "${ks}" in this 'for' expression. If duplicates are expected, use the ellipsis (...) after the value expression to enable grouping by key.`, e.key.range, e.key, sc)
+    else if (obj.has(ks)) fail('Duplicate object key', `Two different items produced the key "${ks}" in this 'for' expression. If duplicates are expected, use the ellipsis (...) after the value expression to enable grouping by key.`, e.key.range, { within: e.range })
     else obj.set(ks, val)
   }
   if (unk) return mark(unknown(), sens)
@@ -227,9 +230,9 @@ function evalTemplate(e, scope) {
   for (const p of e.parts) {
     const v = evalExpr(p, scope)
     sens ||= v.s
-    if (v.v === null) oops('Invalid template interpolation value', 'The expression result is null. Cannot include a null value in a string template.', p.range, p, scope)
+    if (v.v === null) oops('Invalid template interpolation value', 'The expression result is null. Cannot include a null value in a string template.', p.range, p, scope, null, { within: e.range })
     let s
-    try { s = convert(v, 'string') } catch (x) { oops('Invalid template interpolation value', `Cannot include the given value in a string template: ${x.message}.`, p.range, p, scope) }
+    try { s = convert(v, 'string') } catch (x) { oops('Invalid template interpolation value', `Cannot include the given value in a string template: ${x.message}.`, p.range, p, scope, null, { within: e.range }) }
     if (s.known) out += s.v
     else unk = true
   }
@@ -246,11 +249,12 @@ function evalTemplateFor(e, scope) {
 function operand(e, t, side, scope) {
   const v = evalExpr(e, scope)
   const no = why => oops('Invalid operand', `Unsuitable value for ${side} operand: ${why}.`, e.range, e, scope)
-  if (v.v === null) return no('argument must not be null')
   try { return convert(v, t) } catch (x) { if (x instanceof ConvError) return no(x.message); throw x }
 }
+const nullOperand = (e, scope) => oops('Operation failed', 'Error during operation: argument must not be null.', e.range, e, scope)
 function evalUnary(e, scope) {
   const v = operand(e.e, e.op === '-' ? 'number' : 'bool', 'unary', scope)
+  if (v.v === null) nullOperand(e, scope)
   if (!v.known) return v
   return mark(e.op === '-' ? num(-v.v) : bool(!v.v), v.s)
 }
@@ -274,6 +278,7 @@ function evalBinary(e, scope) {
   const a = collect(diags, () => operand(e.l, t, 'left', scope))
   const b = collect(diags, () => operand(e.r, t, 'right', scope))
   if (diags.length || !a || !b) throw new TfError(diags)
+  if (a.v === null || b.v === null) nullOperand(e, scope)
   const s = a.s || b.s
   // Logical operators short-circuit when one side already decides the result.
   if (e.op === '&&' && (a.v === false || b.v === false)) return mark(bool(false), s)
@@ -287,16 +292,17 @@ function evalBinary(e, scope) {
 }
 const sameType = (a, b) => (isPrim(a.t) || isPrim(b.t) ? kind(a.t) === kind(b.t) : isSeq(a.t) === isSeq(b.t))
 
-function condition(e, scope) {
+function condition(e, scope, whole = e) {
+  const extra = { within: whole.range }
   const c = evalExpr(e, scope)
-  if (c.v === null) oops('Null condition', 'The condition value is null. Conditions must either be true or false.', e.range, e, scope)
+  if (c.v === null) oops('Null condition', 'The condition value is null. Conditions must either be true or false.', e.range, e, scope, null, extra)
   let b
-  try { b = convert(c, 'bool') } catch { fail('Incorrect condition type', 'The condition expression must be of type bool.', e.range) }
+  try { b = convert(c, 'bool') } catch { fail('Incorrect condition type', 'The condition expression must be of type bool.', e.range, extra) }
   return b.v
 }
 function evalCond(e, scope) {
   const cv = evalExpr(e.c, scope)
-  const c = condition(e.c, scope)
+  const c = condition(e.c, scope, e)
   // Only the selected side may fail; the other one is evaluated just for its type.
   const side = (x, needed) => { try { return evalExpr(x, scope) } catch (y) { if (needed || c === UNK || !(y instanceof TfError)) throw y; return null } }
   const t = side(e.t, c === true)
@@ -306,45 +312,53 @@ function evalCond(e, scope) {
   if (!t || !f) return mark(pick, s)
   let ty = t.v === null && t.t === 'dynamic' ? f.t : f.v === null && f.t === 'dynamic' ? t.t : unify([t.t, f.t])
   if (ty === null && !isPrim(t.t) && !isPrim(f.t) && isSeq(t.t) === isSeq(f.t) && isMapLike(t.t) === isMapLike(f.t)) ty = 'dynamic'
-  if (ty === null) oops('Inconsistent conditional result types', `The true and false result expressions must have consistent types. The 'true' value is ${typeName(t.t)}, but the 'false' value is ${typeName(f.t)}.`, e.range, e, scope)
+  if (ty === null) oops('Inconsistent conditional result types', `The true and false result expressions must have consistent types. The 'true' value is ${typeName(t.t)}, but the 'false' value is ${typeName(f.t)}.`, { ...e.t.range, end: e.f.range.end }, e, scope, null, { within: e.range })
   if (!pick) return mark(unknown(ty), s || t.s || f.s)
   return mark(convert(pick, ty), s)
 }
 
+/** The closing parenthesis of a call. */
+const close = r => ({ ...r, start: { ...r.end, col: r.end.col - 1, off: r.end.off - 1 } })
 function evalCall(e, scope) {
   if (e.name === 'try' || e.name === 'can') return evalTry(e, scope)
-  if (!functions[e.name]) fail('Call to unknown function', `There is no function named "${e.name}".${didYouMean(e.name, functionNames)}`, e.nameRange)
+  if (e.name.startsWith('core::') && REAL_FUNCTIONS.includes(e.name.slice(6))) return evalCall({ ...e, name: e.name.slice(6) }, scope)
+  if (!functions[e.name]) {
+    if (e.name.startsWith('provider::')) throw new TfError(notHere('Functions of providers are real, but calling them', '', e.nameRange, { within: e.range }))
+    if (REAL_FUNCTIONS.includes(e.name)) throw new TfError(notHere(`"${e.name}" is a real Terraform function, but it`, '', e.nameRange, { within: e.range }))
+    fail('Call to unknown function', `There is no function named "${e.name}".${didYouMean(e.name, REAL_FUNCTIONS)}`, e.nameRange, { within: e.range })
+  }
   let args = e.args.map(a => evalExpr(a, scope))
   if (e.expand) {
     const last = args.pop()
     if (!last.known || last.t === 'dynamic') return unknown()
-    if (!isSeq(last.t)) oops('Invalid expanding argument value', 'The expanding argument (indicated by ...) must be of a tuple, list, or set type.', e.args.at(-1).range, e, scope)
+    if (!isSeq(last.t)) oops('Invalid expanding argument value', 'The expanding argument (indicated by ...) must be of a tuple, list, or set type.', e.args.at(-1).range, e, scope, `while calling ${signature(e.name)}`, { within: e.range })
     args = args.concat(last.v.map(x => mark(x, last.s)))
   }
   try { return callFunction(e.name, args) } catch (x) {
     if (!(x instanceof FnError)) throw x
     const calling = `while calling ${signature(e.name)}`
-    if (x.arity) fail(x.arity, x.message, x.arity.startsWith('Too') ? e.args.at(functions[e.name].params.length)?.range ?? e.range : e.range, { values: [calling] })
-    if (x.arg === null) return oops('Error in function call', `Call to function "${e.name}" failed: ${x.message}.`, e.nameRange, e, scope, calling)
+    if (x.arity) fail(x.arity, x.message, x.arity.startsWith('Too') ? e.args.at(functions[e.name].params.length)?.range ?? e.range : close(e.range), { values: [calling], within: e.range })
+    if (x.arg === null) return oops('Error in function call', `Call to function "${e.name}" failed: ${x.message}.`, e.nameRange, e, scope, calling, { within: e.range })
     const p = functions[e.name].params
     const pname = p[Math.min(x.arg, p.length - 1)][0].replace('*', '')
     const node = e.args[Math.min(x.arg, e.args.length - 1)]
-    return oops('Invalid function argument', `Invalid value for "${pname}" parameter: ${x.message}.`, node.range, node, scope, calling)
+    return oops('Invalid function argument', `Invalid value for "${pname}" parameter: ${x.message}.`, node.range, node, scope, calling, { from: contentRange(node), within: e.range })
   }
 }
 function evalTry(e, scope) {
   if (e.name === 'can') {
-    if (e.args.length !== 1) fail('Error in function call', 'Call to function "can" failed: exactly one argument is required.', e.range)
+    if (e.args.length !== 1) fail(e.args.length ? 'Too many function arguments' : 'Not enough function arguments', e.args.length ? 'Function "can" expects only 1 argument(s).' : 'Function "can" expects 1 argument(s). Missing value for "expression".', e.args[1]?.range ?? close(e.range), { values: [`while calling ${signature('can')}`], within: e.range })
     try { const v = evalExpr(e.args[0], scope); return v.known ? bool(true) : unknown('bool') } catch (x) { if (x instanceof TfError) return bool(false); throw x }
   }
   const diags = []
   for (const a of e.args) {
     try { return evalExpr(a, scope) } catch (x) { if (!(x instanceof TfError)) throw x; diags.push(...x.diags) }
   }
-  const list = diags.map(d => `- ${d.summary}${d.range ? ` (at ${at(d.range)})` : ''}\n  ${d.detail}`).join('\n')
-  return oops('Error in function call', `Call to function "try" failed: no expression succeeded:\n${list}\n\nAt least one expression must produce a successful result.`, e.nameRange, e, scope, `while calling ${signature('try')}`)
+  const list = diags.map(d => `- ${d.summary}${d.range ? ` (at ${at(d.from ?? d.range)})` : ''}\n  ${d.detail}`).join('\n')
+  return oops('Error in function call', `Call to function "try" failed: no expression succeeded:\n${list}\n\nAt least one expression must produce a successful result.`, e.nameRange, e, scope, `while calling ${signature('try')}`, { within: e.range })
 }
 
+const NEEDS = { list: 'the element type', set: 'the element type', map: 'the element type', object: 'the attribute types and values as a map', tuple: 'the element types as a list' }
 /** Evaluates a type constraint expression to a Type. */
 export function evalType(e, optional = false) {
   const bad = (detail, r = e.range) => fail('Invalid type specification', detail, r)
@@ -352,13 +366,19 @@ export function evalType(e, optional = false) {
     if (['string', 'number', 'bool'].includes(e.root)) return e.root
     if (e.root === 'any') return 'dynamic'
     if (e.root === 'list' || e.root === 'map') return { k: e.root, e: 'dynamic' } // legacy shorthand
-    if (['set', 'object', 'tuple'].includes(e.root)) return bad(`The ${e.root} type constructor requires one argument specifying ${e.root === 'object' ? 'the attribute types and values as a map' : e.root === 'tuple' ? 'the element types as a list' : 'the element type'}.`)
+    if (['set', 'object', 'tuple'].includes(e.root)) return bad(`The ${e.root} type constructor requires one argument specifying ${NEEDS[e.root]}.`)
     return bad(`The keyword "${e.root}" is not a valid type specification.`)
   }
-  if (e.k === 'lit' && typeof e.v === 'string') return fail('Invalid quoted type constraints', `Terraform 0.11 and earlier required type constraints to be given in quotes, but that form is now deprecated and will be removed in a future version of Terraform. Remove the quotes around "${e.v}".`, e.range)
+  if (e.k === 'lit' && typeof e.v === 'string') {
+    if (!['string', 'list', 'map'].includes(e.v)) fail('Invalid legacy variable type hint', 'To provide a full type expression, remove the surrounding quotes and give the type expression directly.', e.range)
+    const more = e.v === 'string' ? '.' : ` and write ${e.v}(string) instead to explicitly indicate that the ${e.v} elements are strings.`
+    return fail('Invalid quoted type constraints', `Terraform 0.11 and earlier required type constraints to be given in quotes, but that form is now deprecated and will be removed in a future version of Terraform. Remove the quotes around "${e.v}"${more}`, e.range)
+  }
   if (e.k !== 'call') return bad('A type specification is either a primitive type keyword (bool, number, string) or a complex type constructor call, like list(string).')
   const arg = e.args[0]
-  if (e.args.length !== 1) return bad(`The ${e.name} type constructor requires one argument.`)
+  if (['string', 'number', 'bool'].includes(e.name)) return bad(`Primitive type keyword "${e.name}" does not expect arguments.`)
+  if (e.name === 'any') return bad('Type constraint keyword "any" does not expect arguments.')
+  if (e.args.length !== 1 && NEEDS[e.name]) return bad(`The ${e.name} type constructor requires one argument specifying ${NEEDS[e.name]}.`)
   if (['list', 'set', 'map'].includes(e.name)) return { k: e.name, e: evalType(arg) }
   if (e.name === 'tuple' && arg.k === 'tuple') return { k: 'tuple', e: arg.items.map(x => evalType(x)) }
   if (e.name === 'object' && arg.k === 'object') {

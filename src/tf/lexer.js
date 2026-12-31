@@ -5,6 +5,11 @@ const ID_START = /[\p{L}_]/u
 const ID_PART = /[\p{L}\p{N}_-]/u
 const OPS3 = ['...']
 const OPS2 = ['==', '!=', '<=', '>=', '&&', '||', '=>', '::']
+const SPECIAL = {
+  ';': 'The ";" character is not valid. Use newlines to separate arguments and blocks, and commas to separate items in collection values.',
+  '`': 'The "`" character is not valid. To create a multi-line string, use the "heredoc" syntax, like "<<EOT".',
+}
+const BITWISE = { '&': ' Did you mean boolean AND ("&&")?', '|': ' Did you mean boolean OR ("||")?', '~': ' Did you mean boolean NOT ("!")?', '^': '' }
 const OPS1 = '{}[]()=<>!?:,.+-*/%'
 
 /** Token: {type, text, start:{line,col,off}, end, value?, nl? }. `diags` holds lexical errors in source order. */
@@ -60,6 +65,11 @@ export function lex(text, file = 'main.tf') {
       t.trim = t.text.length === 2
       return modes.pop()
     }
+    if (text.startsWith('**', off)) {
+      const t = take('INVALID', 2)
+      report('Unsupported operator', '"**" is not a supported operator. Exponentiation is not supported as an operator.', t)
+      return t
+    }
     for (const op of [...OPS3, ...OPS2]) if (text.startsWith(op, off)) return take(op, op.length)
     if (OPS1.includes(c)) {
       if (c === '{') m.depth++
@@ -71,7 +81,8 @@ export function lex(text, file = 'main.tf') {
       const q = /^'[^'\n]*'/.exec(text.slice(t.start.off))
       if (q) { advance(q[0].length - 1); t.text = q[0]; t.end = pos() }
       report('Invalid character', 'Single quotes are not valid. Use double quotes (") to enclose strings.', t)
-    } else if (c === '&' || c === '|') report('Unsupported operator', `Bitwise operators are not supported. Did you mean boolean ${c === '&' ? 'AND ("&&")' : 'OR ("||")'}?`, t)
+    } else if (c in BITWISE) report('Unsupported operator', `Bitwise operators are not supported.${BITWISE[c]}`, t)
+    else if (c in SPECIAL) report('Invalid character', SPECIAL[c], t)
     else if (c === '“' || c === '”') report('Invalid character', '"Curly quotes" are not valid here. These can sometimes be inadvertently introduced when sharing code via documents or discussion forums. It might help to replace the character with a "straight quote".', t)
     else report('Invalid character', 'This character is not used within the language.', t)
     return t

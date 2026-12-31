@@ -60,7 +60,11 @@ class Parser {
   attribute(body, name, single) {
     this.next()
     const expr = this.expr()
-    if (!single && !this.is('NEWLINE') && !this.is('EOF')) this.fail('Missing newline after argument', 'An argument definition must end with a newline.', this.tok)
+    if (!single && !this.is('NEWLINE') && !this.is('EOF')) {
+      const from = { showFrom: name.start.line }
+      if (this.is(',')) this.fail('Unexpected comma after argument', 'Argument definitions must be separated by newlines, not commas. An argument definition must end with a newline.', this.tok, this.tok, from)
+      this.fail('Missing newline after argument', 'An argument definition must end with a newline.', this.tok, this.tok, from)
+    }
     const a = { name: name.text, nameRange: this.range(name, name), expr, range: this.range(name) }
     this.checkLex()
     const old = body.attrs.get(a.name)
@@ -75,10 +79,11 @@ class Parser {
       const t = this.tok
       if (t.type === 'OQUOTE') {
         const s = this.template('CQUOTE')
-        if (s.k !== 'lit') this.fail('Invalid string literal', 'Template sequences are not allowed in this string. To include a literal "$", double it (as "$$") to escape it.', t)
+        if (s.k !== 'lit') this.fail('Invalid string literal', 'Template sequences are not allowed in this string. To include a literal "$", double it (as "$$") to escape it.', t, t, { context: `${type.text}${labels.map(l => ` "${l}"`).join('')} "${s.shown}"` })
         labels.push(s.v)
       } else if (t.type === 'IDENT') { labels.push(t.text); this.next() } else if (t.type === 'NEWLINE') this.badOpen(type)
-      else this.fail('Invalid block definition', 'Either a quoted string block label or an opening brace ("{") is expected here.', t)
+      else if (t.type === '=') this.fail('Invalid block definition', 'The equals sign "=" indicates an argument definition, and must not be used when defining a block.', t, t, { showFrom: type.start.line })
+      else this.fail('Invalid block definition', 'Either a quoted string block label or an opening brace ("{") is expected here.', t, t, { showFrom: type.start.line })
       last = this.prev
       labelRanges.push(this.range(t, last))
     }
@@ -92,18 +97,23 @@ class Parser {
     else {
       const t = this.next()
       if (t.type !== 'IDENT' || !(this.is('=') || this.is('OQUOTE') || this.is('{'))) this.fail('Argument or block definition required', 'An argument or block definition is required here.', t)
-      if (!this.is('=')) this.fail('Invalid single-argument block definition', 'A single-line block definition can contain only a single argument. If you meant to define argument "' + t.text + '", use an equals sign to assign it a value. To define a nested block, place it on a line of its own within its parent block.', t)
+      if (!this.is('=')) this.fail('Argument definition required', 'A single-line block definition can contain only a single argument. If you meant to define argument "' + t.text + '", use an equals sign to assign it a value. To define a nested block, place it on a line of its own within its parent block.', t)
       inner = { attrs: new Map(), blocks: [] }
       this.attribute(inner, t, true)
       if (this.is(',')) this.fail('Invalid single-argument block definition', 'Single-line block syntax can include only one argument definition. To define multiple arguments, use the multi-line block syntax with one argument definition per line.', this.tok)
-      if (!this.is('}')) this.fail('Invalid single-argument block definition', 'An argument definition on the same line as its containing block creates a single-line block definition, which must also be closed on the same line. Place the block\'s closing brace immediately after the argument definition.', this.tok)
+      if (!this.is('}') && !this.is('EOF') && !this.is('NEWLINE')) this.fail('Invalid single-argument block definition', 'A single-line block definition must end with a closing brace immediately after its single argument definition.', this.tok)
+      if (this.is('EOF')) inner = null
+      else if (this.is('NEWLINE')) this.fail('Invalid single-argument block definition', 'An argument definition on the same line as its containing block creates a single-line block definition, which must also be closed on the same line. Place the block\'s closing brace immediately after the argument definition.', this.tok)
     }
     if (!inner) {
       this.checkLex()
       throw new TfError(err('Unclosed configuration block', 'There is no closing brace for this block before the end of the file. This may be caused by incorrect brace nesting elsewhere in this file.', this.range(open, open), { context: this.context }))
     }
     const close = this.next()
-    if (!this.is('NEWLINE') && !this.is('EOF') && !(this.is('}') && outer)) this.fail('Missing newline after block definition', 'A block definition must end with a newline.', this.tok)
+    if (!this.is('NEWLINE') && !this.is('EOF') && !(this.is('}') && outer)) {
+      // The named block is the one just before the unexpected text; after a gap that is none at the top level.
+      this.fail('Missing newline after block definition', 'A block definition must end with a newline.', this.tok, this.tok, { showFrom: type.start.line, ...(outer || this.tok.start.off === close.end.off ? {} : { context: '' }) })
+    }
     body.blocks.push({ type: type.text, typeRange: this.range(type, type), labels, labelRanges, hdrRange: hdr, openRange: this.range(open, open), body: inner, range: this.range(type, close) })
     this.context = outer
   }
@@ -209,6 +219,13 @@ class Parser {
       case '{': return this.object()
       case 'IDENT': {
         this.next()
+        if (this.t[this.i].type === '::') {
+          // Namespaced function: core::upper(...) or provider::name::function(...).
+          let text = t.text
+          while (this.accept('::')) { if (!this.is('IDENT')) this.fail('Missing function name', 'Function scope resolution symbol :: must be followed by a function name in this scope.', this.tok); text += `::${this.next().text}` }
+          if (this.t[this.i].type !== '(') this.fail('Missing open parenthesis', 'Function selector must be followed by an open parenthesis to begin the function call.', this.tok)
+          return this.call({ ...t, text, end: this.prev.end })
+        }
         if (this.t[this.i].type === '(') return this.call(t)
         if (t.text === 'true' || t.text === 'false') return { k: 'lit', v: t.text === 'true', range: this.range(t) }
         if (t.text === 'null') return { k: 'lit', v: null, range: this.range(t) }
@@ -227,7 +244,7 @@ class Parser {
         args.push(this.expr())
         if (this.accept('...')) {
           expand = true
-          if (!this.is(')')) this.fail('Missing closing parenthesis', 'An expanded function argument (with ...) must be immediately followed by closing parentheses.', this.tok)
+          if (!this.is(')')) this.fail('Missing closing parenthesis', 'An expanded function argument (with ...) must be immediately followed by closing parentheses.', this.tok, this.tok, { showFrom: name.start.line })
           continue
         }
         if (this.is(')') || this.accept(',')) continue
@@ -245,7 +262,7 @@ class Parser {
       while (!this.accept(']')) {
         if (this.is('EOF')) this.fail('Unterminated tuple constructor expression', 'There is no corresponding closing bracket before the end of the file. This may be caused by incorrect bracket nesting elsewhere in this file.', open)
         items.push(this.expr())
-        if (this.is(']') || this.accept(',')) continue
+        if (this.is(']') || this.accept(',') || this.is('EOF')) continue
         this.fail('Missing item separator', 'Expected a comma to mark the beginning of the next item.', this.tok, this.tok, { showFrom: open.start.line })
       }
       return { k: 'tuple', items, range: this.range(open) }
@@ -266,13 +283,13 @@ class Parser {
         if (key.k === 'trav' && !key.steps.length) key = { k: 'lit', v: key.root, range: key.range, bare: true }
         else if (key.k === 'lit' && typeof key.v !== 'string') key = { ...key, v: String(key.v) }
         if (!this.accept('=') && !this.accept(':')) {
-          if (this.is('NEWLINE') || this.is(',') || this.is('}')) this.fail('Missing attribute value', 'Expected an attribute value, introduced by an equals sign ("=").', this.tok)
-          this.fail('Missing key/value separator', 'Expected an equals sign ("=") to mark the beginning of the attribute value.', this.tok)
+          if (this.is('NEWLINE') || this.is(',') || this.is('}')) this.fail('Missing attribute value', 'Expected an attribute value, introduced by an equals sign ("=").', this.tok, this.tok, { showFrom: open.start.line })
+          this.fail('Missing key/value separator', `Expected an equals sign ("=") to mark the beginning of the attribute value.${this.is('IDENT') ? ' If you intended to given an attribute name containing periods or spaces, write the name in quotes to create a string literal.' : ''}`, this.tok, this.tok, { showFrom: open.start.line })
         }
         items.push({ key, value: this.expr() })
         if (this.is('}') || this.accept(',') || this.is('NEWLINE')) continue
         if (this.is('EOF')) continue
-        this.fail('Missing attribute separator', 'Expected a newline or comma to mark the beginning of the next attribute.', this.tok, this.tok, { showFrom: t.start.line })
+        this.fail('Missing attribute separator', 'Expected a newline or comma to mark the beginning of the next attribute.', this.tok, this.tok, { showFrom: open.start.line })
       }
       return { k: 'object', items, range: this.range(open) }
     })
@@ -312,7 +329,7 @@ class Parser {
       const t = this.next()
       if (t.type === 'EOF') {
         if (this.lexDiags.length) throw this.lexError()
-        this.fail('Unterminated template string', 'No closing marker was found for the string.', open)
+        this.fail('Unterminated template string', 'No closing marker was found for the string.', t, t, { showFrom: closer === 'CHEREDOC' ? open.end.line : open.start.line })
       }
       if (t.type === 'LIT') {
         if (closer === 'CQUOTE' && t.text.endsWith('\n')) throw this.lexError()
@@ -331,16 +348,17 @@ class Parser {
     if (open.flush) unindent(flat)
     const parts = this.assemble(flat.filter(p => p.lit !== ''), range)
     if (!parts.length) return { k: 'lit', v: '', range }
-    if (parts.every(p => p.k === 'lit' && p.v !== null)) return { k: 'lit', v: parts.map(p => p.v).join(''), range }
-    if (parts.length === 1 && parts[0].k !== 'tif' && parts[0].k !== 'tfor') return { k: 'wrap', e: parts[0], range }
-    return { k: 'tmpl', parts, range }
+    const shown = flat.map(p => p.lit ?? '${ ... }').join('')
+    if (!flat.some(p => p.e || p.ctl)) return { k: 'lit', v: parts.map(p => p.v).join(''), range }
+    if (parts.length === 1 && parts[0].k !== 'tif' && parts[0].k !== 'tfor') return { k: 'wrap', e: parts[0], range, shown }
+    return { k: 'tmpl', parts, range, shown }
   }
   templateSeq(open, fn) {
     return this.within(true, () => {
       const r = fn()
       if (!this.is('TEND')) {
         if (this.is('CQUOTE') || this.is('OQUOTE') || this.is('EOF')) throw new TfError(err('Unclosed template interpolation sequence', 'There is no closing brace for this interpolation sequence before the end of the quoted template. This might be caused by incorrect nesting inside the given expression.', this.range(open, open), { context: this.context }))
-        this.fail('Extra characters after interpolation expression', 'Expected a closing brace to end the interpolation expression, but found extra characters.', this.tok)
+        this.fail('Extra characters after interpolation expression', 'Expected a closing brace to end the interpolation expression, but found extra characters.\n\nThis can happen when you include interpolation syntax for another language, such as shell scripting, but forget to escape the interpolation start token. If this is an embedded sequence for another language, escape it by starting with "$${" instead of just "${".', this.tok)
       }
       this.next()
       return r

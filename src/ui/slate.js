@@ -8,6 +8,17 @@ const CHIPS = ['init', 'validate', 'plan', 'apply', 'fmt', 'state list', 'output
 const SUBCOMMANDS = ['init', 'validate', 'plan', 'apply', 'destroy', 'fmt', 'output', 'show', 'state list', 'state show', 'state mv', 'state rm', 'import', 'force-unlock', 'providers', 'console', 'version', 'graph']
 const FLAGS = { init: ['-upgrade', '-reconfigure', '-migrate-state'], plan: ['-out=', '-var', '-target=', '-destroy', '-refresh-only', '-replace='], apply: ['-auto-approve', '-var', '-target=', '-refresh-only', '-replace='], destroy: ['-auto-approve', '-target='], output: ['-json', '-raw'], fmt: ['-check', '-recursive'] }
 
+/** How many braces are open in front of every character. Strings, templates and comments do not count. */
+export function braces(text) {
+  const depth = new Uint16Array(text.length + 1)
+  let n = 0
+  let at = 0
+  const walk = toks => { for (const t of toks) { const code = !/string|comment|escape|interp|error/.test(t.cls); for (const c of t.text) { depth[at++] = n; if (code) { if (c === '{') n++; else if (c === '}') n = Math.max(0, n - 1) } } } }
+  try { walk(highlight(text)) } catch { walk([{ text, cls: 'plain' }]) }
+  depth[text.length] = n
+  return { depth, open: n }
+}
+
 export class Slate {
   constructor(root, game) {
     this.game = game
@@ -31,11 +42,14 @@ export class Slate {
     this.ghost = h('span.term-ghost', { 'aria-hidden': true })
     this.ps1 = h('span.ps1', {}, '$')
     this.chips = h('div.chips', { 'aria-label': 'Quick commands' })
-    this.sim = h('details.sim', {}, h('summary', {}, 'simulation'), h('p', {}, 'This slate runs a simulator written for this game. It reads real HCL and follows Terraform 1.x, but every provider, bridge and lamp is fictional. Nothing here reaches a cloud, a registry or your computer.'))
+    this.sim = h('details.sim', {}, h('summary', { 'aria-label': 'About this simulation' }, h('span.lg', {}, 'simulation'), h('span.sm', {}, '?')), h('p', {}, 'This slate runs a simulator written for this game. It reads real HCL and follows Terraform 1.x, but every provider, bridge and lamp is fictional. Nothing here reaches a cloud, a registry or your computer.'))
     this.edPane = h('div.pane.ed', {}, h('div.tabbar', {}, this.dirs, this.tabs), h('div.code', {}, this.gutter, h('div.code-wrap', {}, this.hl, this.area)), this.note, this.tray)
-    this.termPane = h('div.pane.term', {}, h('div.termbar', {}, h('span.termname', {}, 'terminal'), this.gauge = h('span.gauge', { hidden: true }), this.sim, this.ask = h('button.x.ask', { onclick: () => game.hint() }, 'ask Nib'), h('button.x', { onclick: () => game.ui.restore(), 'aria-label': 'Restore the page or the place' }, 'restore'), h('button.x', { onclick: () => game.closeSlate(), 'aria-label': 'Close the slate (Escape)' }, 'esc')), this.out, h('label.term-line', {}, this.ps1, h('span.term-field', {}, this.ghost, this.inp)), this.chips)
+    this.termPane = h('div.pane.term', {}, h('div.termbar', {}, h('span.termname', {}, 'terminal'), this.gauge = h('span.gauge', { hidden: true })), this.out, h('label.term-line', {}, this.ps1, h('span.term-field', {}, this.ghost, this.inp)), this.chips)
+    // One set of tools for page and terminal: always on screen, whichever of the two a small screen shows.
+    const both = (word, small) => [h('span.lg', {}, word), h('span.sm', {}, small)]
+    this.tools = h('div.tools', {}, this.sim, this.ask = h('button.x.ask', { onclick: () => game.hint(), 'aria-label': 'Ask Nib' }, both('ask Nib', icon('hint'))), h('button.x', { onclick: () => game.ui.restore(), 'aria-label': 'Restore the page or the place' }, both('restore', icon('back'))), h('button.x.shut', { onclick: () => game.closeSlate(), 'aria-label': 'Close the slate (Escape)' }, both('esc', icon('close'))))
     this.swap = h('div.swap', { role: 'tablist' }, h('button', { onclick: () => this.pane('ed') }, 'Page'), h('button', { onclick: () => this.pane('term') }, 'Terminal'))
-    this.el = h('section.slate', { hidden: true, 'aria-label': 'Slate' }, this.back, this.swap, h('div.slate-in', {}, this.edPane, this.termPane), h('div.sr', {}, 'Control+Enter moves between page and terminal. Escape closes the slate.'))
+    this.el = h('section.slate', { hidden: true, 'aria-label': 'Slate' }, this.back, this.swap, h('div.slate-in', {}, this.edPane, this.termPane), this.tools, h('div.sr', {}, 'Control+Enter moves between page and terminal. Escape closes the slate.'))
     root.append(this.el)
     this.pane('ed')
     this.wire()
@@ -45,6 +59,8 @@ export class Slate {
 
   wire() {
     const { area, inp } = this
+    // Until the page has been touched, Enter belongs to the talk that was on screen a moment ago.
+    for (const ev of ['pointerdown', 'input']) area.addEventListener(ev, () => { this.untouched = false })
     area.addEventListener('input', () => { this.store(); this.paint(); this.game.audio.play('type') })
     area.addEventListener('scroll', () => this.sync())
     area.addEventListener('keydown', e => this.edKey(e))
@@ -63,6 +79,7 @@ export class Slate {
   // --- opening
   show() {
     this.open = true
+    this.untouched = true
     this.el.hidden = false
     this.refresh()
     this.paintBack()
@@ -94,11 +111,15 @@ export class Slate {
     this.gauge.hidden = !store
     if (!store) return
     const used = { timber: cloud.list('reach_bridge').reduce((n, b) => n + b.attrs.length, 0), oil: cloud.list('reach_lamp').reduce((n, b) => n + b.attrs.brightness, 0) }
-    this.gauge.replaceChildren(...['timber', 'oil'].filter(k => store[k] !== undefined && (k === 'timber' || used.oil || this.game.found.some(f => f.id === 'lamp'))).map(k => h('span', { title: `${store[k] - used[k]} of ${store[k]} left` }, `${k} `, h('b', {}, `${used[k]} / ${store[k]}`))))
+    this.gauge.replaceChildren(...['timber', 'oil'].filter(k => store[k] !== undefined && (k === 'timber' || used.oil || this.game.found.some(f => f.id === 'lamp'))).map(k => h('span', { title: `${store[k] - used[k]} of ${store[k]} left` }, `${k} `, h('b', {}, `${used[k]}/${store[k]}`))))
   }
   /** Forgets everything that belongs to the previous level. */
   reset() { this.file = null; this.marks = {}; this.pending = []; this.scroll = {}; this.greeted = false; this.awaiting = null; this.dot = null; clear(this.out); this.say(''); this.prompt(null); this.el.classList.remove('busy') }
-  hide() { this.open = false; this.el.classList.remove('up'); this.el.hidden = true; document.activeElement?.blur() }
+  /** Height that covers the world, in CSS pixels. */
+  get height() { return this.el.offsetHeight * (this.el.classList.contains('bow') ? 0.3 : 1) }
+  /** Makes way for what was just built, then comes back. Typing goes on meanwhile. */
+  bow(s) { if (!this.open) return; this.el.classList.add('bow'); this.bowed = s }
+  hide() { this.open = false; this.bowed = 0; this.el.classList.remove('up', 'bow'); this.el.hidden = true; document.activeElement?.blur() }
   /** Rebuilds tabs, chips and tray from the workspace. */
   refresh() {
     const ws = this.ws
@@ -163,6 +184,8 @@ export class Slate {
   edKey(e) {
     const a = this.area
     const { selectionStart: s, selectionEnd: z, value: v } = a
+    if (this.untouched && e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); return }
+    if (!['Control', 'Shift', 'Meta', 'Alt'].includes(e.key)) this.untouched = false
     if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
       e.preventDefault()
       if (a.readOnly) return
@@ -199,28 +222,57 @@ export class Slate {
   paintTray() {
     const list = this.game.fragments()
     this.tray.hidden = !list.length
-    clear(this.tray).append(h('span.tray-l', {}, 'fragments'), ...list.map(f => h(`button.frag${f.fresh ? '.fresh' : ''}`, { title: `${f.code.trim()}\n\nInsert at the cursor`, onclick: () => { f.fresh = false; this.insertFragment(f); this.paintTray() } }, icon('slate'), f.title)))
+    clear(this.tray).append(h('span.tray-l', {}, 'fragments'), ...list.map(f => h(`button.frag${f.fresh ? '.fresh' : ''}`, { title: `${f.code.trim()}\n\nPut it on the page`, onclick: () => { f.fresh = false; this.insertFragment(f); this.paintTray() } }, icon('slate'), f.title)))
   }
+  /**
+   * One press never breaks a page. A whole block goes on lines of its own, outside every other block, just below the caret; a loose
+   * argument goes on its own line inside the block that holds the caret. A block that is already there is shown instead of doubled.
+   */
   insertFragment(f) {
     if (this.area.readOnly) { this.say('This page is read only. Pick another one.'); return }
     const a = this.area
     const v = a.value
-    let text = f.code.replace(/\n*$/, '\n')
-    // Whole blocks go on lines of their own; short pieces go where the cursor is.
-    if (/^\s*(resource|data|variable|output|locals|module|terraform|provider|import|moved)\b/.test(f.code)) {
+    const code = f.code.replace(/^\n+|\s+$/g, '')
+    const map = braces(v)
+    const top = /^\s*(resource|data|variable|output|locals|module|terraform|provider|import|moved|removed|check)\b/.test(code)
+    if (top) {
+      const head = /^\s*(\w+)((?:\s+"[^"]*")+)\s*\{/.exec(code)
+      if (head) {
+        const twin = new RegExp(`^\\s*${head[1]}\\s+${[...head[2].matchAll(/"[^"]*"/g)].map(m => m[0]).join('\\s+')}\\s*\\{`)
+        for (const [name, text] of Object.entries(this.ws.files)) {
+          if (name.includes('/') || !name.endsWith('.tf')) continue
+          const n = text.split('\n').findIndex(l => twin.test(l))
+          if (n >= 0) { this.goto(name, n + 1); this.say(`It is on the page already: ${name} line ${n + 1}.`); return }
+        }
+      }
+      // The first line end at or after the caret that is outside every block; else the end of the page.
       let p = a.selectionStart
-      const depth = [...v.slice(0, p)].reduce((n, c) => n + (c === '{' ? 1 : c === '}' ? -1 : 0), 0)
-      if (depth > 0 || p === 0) p = v.length
-      const e = v.indexOf('\n', p)
-      if (p !== v.length) p = e < 0 ? v.length : e + 1
-      a.setSelectionRange(p, p)
+      while (p < v.length && !(v[p] === '\n' && map.depth[p] === 0)) p++
       const before = v.slice(0, p)
-      text = `${before && !before.endsWith('\n') ? '\n' : ''}${before.trim() && !before.endsWith('\n\n') ? '\n' : ''}${text}`
+      const after = v.slice(p).replace(/^\n+/, '')
+      const lead = before.trim() ? (before.endsWith('\n') ? '\n' : '\n\n') : ''
+      a.setSelectionRange(p, v.length - after.length)
+      this.insert(`${lead}${code}\n${after ? '\n' : ''}`)
+      this.land(before.length + lead.length, code)
+    } else {
+      const p = a.selectionStart
+      if (!map.depth[p]) { this.say('This piece goes inside a block. Put the cursor between its braces first.'); return }
+      // Behind the line of the caret, or in front of a line that closes the block.
+      let e = v.indexOf('\n', p)
+      if (e < 0) e = v.length
+      const from = v.lastIndexOf('\n', p - 1) + 1
+      const closing = /^\s*\}/.test(v.slice(from, e))
+      const at = closing || !map.depth[e] ? from - 1 : e
+      const pad = '  '.repeat(Math.max(1, map.depth[Math.max(0, at)] ?? 1))
+      a.setSelectionRange(at, at)
+      const text = code.split('\n').map(l => pad + l.trimStart()).join('\n')
+      this.insert(`\n${text}`)
+      this.land(at + 1, text)
     }
-    this.insert(text)
     this.game.audio.play('interact')
-    a.scrollTop = Math.max(0, (a.value.slice(0, a.selectionStart).split('\n').length - 6) * (parseFloat(getComputedStyle(a).lineHeight) || 19))
   }
+  /** Shows what was put on the page, caret on its last argument. */
+  land(at, code) { const a = this.area; const lines = code.split('\n'); const last = lines.length > 2 ? lines.slice(0, -1).join('\n').length : code.length; a.setSelectionRange(at + last, at + last); a.scrollTop = Math.max(0, (a.value.slice(0, at).split('\n').length - 2) * (parseFloat(getComputedStyle(a).lineHeight) || 19)); this.sync() }
 
   // --- terminal
   prompt(p) { this.awaiting = p; this.ps1.textContent = p ? (p.kind === 'approve' ? 'Enter a value:' : `${p.message}:`.replace(/^Do you.*:$/, 'Enter a value:')) : '$'; this.el.classList.toggle('asking', !!p); this.paintChips(); this.suggest() }
@@ -271,7 +323,7 @@ export class Slate {
     if (this.anchor && this.anchor !== true) { out.scrollTop = Math.min(out.scrollTop, this.anchor.offsetTop - 6); if (!this.pending.length) this.anchor = null }
   }
   /** Prints queued lines in a quick stream. */
-  update(dt) { if (!this.pending.length) return; this.acc = (this.acc ?? 0) + dt * (this.pending.length > 60 ? 900 : 260); const n = Math.floor(this.acc); if (n) { this.acc -= n; this.emitLines(this.pending.splice(0, n)) } }
+  update(dt) { if (this.bowed > 0 && (this.bowed -= dt) <= 0) this.el.classList.remove('bow'); if (!this.pending.length) return; this.acc = (this.acc ?? 0) + dt * (this.pending.length > 60 ? 900 : 260); const n = Math.floor(this.acc); if (n) { this.acc -= n; this.emitLines(this.pending.splice(0, n)) } }
   suggest() {
     const v = this.inp.value
     const s = this.complete(v)

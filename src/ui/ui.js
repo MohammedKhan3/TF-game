@@ -66,7 +66,7 @@ export class UI {
     const near = play && !this.slate.open && !this.dialogue.active && !g.director?.blocking && !w?.art.pose && w?.nearest
     if (near) {
       const text = w.promptText
-      if (this.promptFor !== near || this.promptText !== text) { this.promptFor = near; this.promptText = text; clear(this.promptEl).append(h('kbd', {}, g.touchOn ? 'Tap' : g.input.label('interact')), text) }
+      if (this.promptFor !== near || this.promptText !== text) { this.promptFor = near; this.promptText = text; clear(this.promptEl).append(h('kbd', {}, g.touchOn ? icon('hand') : g.input.label('interact')), text) }
       this.at(this.promptEl, near.x, near.y - (near.type === 'npc' ? 84 : near.type === 'terminal' ? 82 : 66))
     }
     this.promptEl.hidden = !near
@@ -112,7 +112,7 @@ export class UI {
   barkProgress() { /* the whole line is shown at once: it must be readable on the move */ }
   toast(text, kind = 'star', sub) {
     const same = sub && this.waiting.find(t => t.sub === sub && t.kind === kind)
-    if (same) { same.n++; if (same.n < 3) same.text += `, ${text}` } else this.waiting.push({ text, kind, sub, n: 1 })
+    if (same && kind === 'journal') same.text = 'Some new pages'; else if (same) { same.n++; if (same.n < 3) same.text += `, ${text}` } else this.waiting.push({ text, kind, sub, n: 1 })
     this.nextToast()
   }
   /** At most two at a time; the rest wait their turn. */
@@ -125,7 +125,7 @@ export class UI {
     this.toasts.append(el); setTimeout(() => el.classList.add('out'), 3400); setTimeout(() => { el.remove(); this.nextToast() }, 4000) } }
   hideCard() { this.card.hidden = true }
   /** Name of a zone, shown once on entering it. */
-  place(name) { this.placeEl.textContent = name; this.placeEl.classList.remove('go'); void this.placeEl.offsetWidth; this.placeEl.classList.add('go') }
+  place(name) { if (!this.card.hidden) return; this.placeEl.textContent = name; this.placeEl.classList.remove('go'); void this.placeEl.offsetWidth; this.placeEl.classList.add('go') }
   chapterCard(level) { this.card.replaceChildren(h('small', {}, level.number ? `Chapter ${level.number}` : level.kicker ?? ''), h('h2', {}, level.title), level.subtitle ? h('p', {}, level.subtitle) : ''); this.card.hidden = false; this.card.classList.remove('go'); void this.card.offsetWidth; this.card.classList.add('go'); clearTimeout(this.cardT); this.cardT = setTimeout(() => { this.card.hidden = true }, 5200) }
   /** Legend while a plan is visible. */
   plan(summary) {
@@ -163,7 +163,7 @@ export class UI {
   }
   /** Escape or pause key. Returns true when handled here. */
   back() { const top = this.stack.at(-1); if (!top) return false; if (top.close) this.pop(); return true }
-  panel(title, cls, ...kids) { return h(`div.panel.${cls}`, { 'aria-label': title }, h('header', {}, h('h2', {}, title), h('button.x', { onclick: () => this.pop(), 'aria-label': 'Close' }, 'esc')), h('div.panel-in', {}, ...kids)) }
+  panel(title, cls, ...kids) { return h(`div.panel.${cls}`, { 'aria-label': title }, h('header', {}, h('h2', {}, title), h('button.x', { onclick: () => this.pop(), 'aria-label': 'Close' }, h('span.lg', {}, 'esc'), h('span.sm', {}, icon('close')))), h('div.panel-in', {}, ...kids)) }
 
   // --- title
   title() {
@@ -232,7 +232,7 @@ export class UI {
     const pick = (k, label, options) => h('label.opt', {}, h('span', {}, label), h('select', { 'data-k': k, onchange: e => set(k, e.target.value) }, ...options.map(([v, t]) => h('option', { value: v, selected: s[k] === v }, t))))
     this.push('settings', this.panel('Settings', 'wide', h('div.cols', {},
       h('fieldset', {}, h('legend', {}, 'Sound'), flip('muted', 'Mute everything'), range('master', 'Volume'), range('music', 'Music'), range('sfx', 'Effects'), range('ambience', 'Ambience'), range('voice', 'Voices')),
-      h('fieldset', {}, h('legend', {}, 'Seeing and reading'), range('textSize', 'Text size', { min: 0.85, max: 1.75, step: 0.05 }), flip('readableFont', 'Plain font', 'Simpler letters everywhere'), flip('highContrast', 'High contrast'), flip('reducedMotion', 'Reduced motion', 'Still holograms, no grain'), flip('shake', 'Screen shake'), flip('autoAdvance', 'Dialogue moves on by itself'), flip('captions', 'Sound captions', 'Words for sounds that mean something')),
+      h('fieldset', {}, h('legend', {}, 'Seeing and reading'), range('textSize', 'Text size', { min: 0.85, max: 1.75, step: 0.05 }), flip('readableFont', 'Plain font', 'Simpler letters everywhere'), flip('highContrast', 'High contrast'), flip('reducedMotion', 'Reduced motion', 'Still holograms and pictures'), flip('shake', 'Screen shake'), flip('autoAdvance', 'Dialogue moves on by itself'), flip('captions', 'Sound captions', 'Words for sounds that mean something')),
       h('fieldset', {}, h('legend', {}, 'Playing'), flip('assistJump', 'Assisted jump', 'Longer, more forgiving jumps'), flip('unhurried', 'Unhurried', 'Moving things at half speed; vents never pause'), flip('toggleCrouch', 'Crouch: press once'), flip('toggleSail', 'Sail: press once'), flip('toggleLook', 'Measure: press once'), pick('touch', 'Touch controls', [['auto', 'When touched'], ['on', 'Always'], ['off', 'Never']]), h('button.btn', { onclick: () => { Object.assign(s, DEFAULT_SETTINGS, { keys: {} }); this.game.applySettings(); this.pop('settings'); this.settings() } }, 'Reset settings'))), persistent() ? '' : h('p.note', {}, 'Storage is blocked here; settings last until this page closes.')))
   }
   controls() {
@@ -292,16 +292,21 @@ export class UI {
   }
   /** Full-screen paper for a found text. */
   reader(l) { this.push('reader', h(`div.panel.reader${l.record ? '.record' : ''}`, { 'aria-label': l.title }, h('div.panel-in', {}, h('h2', {}, l.title), h('p', {}, ...rich(l.text)), h('button.btn', { 'data-first': true, onclick: () => this.pop('reader') }, 'Keep it')))) }
+  /** The story closes first; what was practised is on the next page. */
   report(level, stats, next) {
     const mins = Math.floor(stats.seconds / 60)
     const cell = (n, t) => h('div.cell', {}, h('b', {}, n), h('span', {}, t))
     const marks = (level.report?.concepts ?? []).filter(id => CONCEPTS[id]).map(id => [id, this.game.profile.mastery[id]])
     const go = fn => { this.pop('report'); fn() }
-    this.push('report', h('div.panel.wide.report', { 'aria-label': 'Chapter complete' }, h('div.panel-in', {}, h('small.kick', {}, level.number ? `Chapter ${level.number} complete` : 'Complete'), h('h2', {}, level.title), level.report?.text ? h('p.lead', {}, level.report.text) : null,
+    const text = level.report?.tally?.(stats) ?? level.report?.text
+    const story = h('div.panel-in.story', {}, h('small.kick', {}, level.number ? `Chapter ${level.number}` : 'Complete'), h('h2', {}, level.title), text ? h('p.lead', {}, ...text.split(/(?<=\.) /).map(l => h('span', {}, l))) : null, level.report?.next ? h('p.next', {}, level.report.next) : null,
+      h('div.row', { 'data-row': '' }, h('button.btn', { onclick: () => turn(true) }, 'Notes on the work'), h('button.btn.hot', { 'data-first': true, onclick: () => go(() => (next ? this.game.startLevel(next.id, { fresh: true }) : this.game.toTitle())) }, next ? `On to ${next.title}` : 'Title')))
+    const notes = h('div.panel-in.notes', { hidden: true }, h('small.kick', {}, level.title), h('h2', {}, 'Notes on the work'),
       h('div.cells', {}, cell(`${mins}:${String(Math.floor(stats.seconds % 60)).padStart(2, '0')}`, 'time'), cell(stats.plans, 'plans read'), cell(stats.applies, 'applies'), stats.papersOf ? cell(`${stats.papers}/${stats.papersOf}`, 'papers') : cell(`${stats.found}/${stats.foundOf}`, 'papers and pieces'), stats.room !== null ? cell(stats.room ? 'found' : '\u2014', 'hidden room') : cell(`${stats.optional}/${stats.optionalOf}`, 'side works')),
       marks.length ? h('div.learned', {}, ...marks.map(([id, m]) => h(`div.learn.m${m?.mark ?? 0}`, {}, h('i', { 'aria-hidden': true }), h('b', {}, CONCEPTS[id].title), h('span', {}, m ? `${WORDS[m.mark]}${m.help ? ', with help' : ''}` : 'not met yet')))) : null,
-      !next && level.report?.next ? h('p.next', {}, level.report.next) : null,
-      h('div.row', { 'data-row': '' }, next ? h('button.btn.hot', { 'data-first': true, onclick: () => go(() => this.game.startLevel(next.id, { fresh: true })) }, `On to ${next.title}`) : null, h('button.btn', { 'data-first': !next, onclick: () => go(() => {}) }, 'Stay here'), h('button.btn', { onclick: () => go(() => this.game.toTitle()) }, 'Title')))), { close: true })
+      h('div.row', { 'data-row': '' }, h('button.btn', { onclick: () => turn(false) }, 'Back'), h('button.btn', { onclick: () => go(() => {}) }, 'Stay here')))
+    const turn = on => { story.hidden = on; notes.hidden = !on; (on ? notes : story).querySelector('button').focus({ preventScroll: true }) }
+    this.push('report', h('div.panel.wide.report', { 'aria-label': 'Chapter complete' }, story, notes), { close: true })
   }
 }
 export { TILE }

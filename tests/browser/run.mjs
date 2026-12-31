@@ -23,20 +23,43 @@ await mkdir(out, { recursive: true })
 const { server, url } = await serve(0)
 const browser = await chromium.launch()
 
-/** What a test receives. Key presses are real; only time is driven by the test (window.__game.step). */
+/**
+ * Runs in every page. Twice a second it walks the game's state for numbers that are not finite, and checks that the clock moves
+ * whenever the game drives itself. Either one is a console error, and a console error fails the test.
+ */
+function watchdog() {
+  let last = null
+  let told = 0
+  const bad = (v, path, out, depth = 0) => { if (typeof v === 'number') { if (!Number.isFinite(v)) out.push(path) } else if (v && typeof v === 'object' && depth < 7) for (const k in v) bad(v[k], `${path}.${k}`, out, depth + 1); return out }
+  setInterval(() => {
+    const t = window.__game
+    if (!t || told > 2) return
+    const g = t.game
+    const c = g.world?.camera
+    const wrong = bad({ state: t.state(), time: g.time, camera: c && { x: c.x, y: c.y, zoom: c.zoom, fx: c.fx, fy: c.fy }, nib: g.world && { x: g.world.nib.x, y: g.world.nib.y } }, 'game', [])
+    if (wrong.length) { told++; console.error(`not a finite number: ${wrong.slice(0, 6).join(', ')}`) }
+    const now = performance.now()
+    if (g.manual || document.hidden) { last = null; return }
+    if (last && now - last.now > 1500) { if (!(g.time > last.time)) { told++; console.error(`the clock stands still at ${g.time}`) } last = null }
+    last ??= { now, time: g.time }
+  }, 500)
+}
+
+/** What a test receives. Key presses are real and so is time, unless a test asks for `load({ manual: true })`: then step() runs it. */
 function helpers(page) {
   const state = () => page.evaluate(() => window.__game.state())
-  const step = ms => page.evaluate(n => window.__game.step(n), ms)
+  let manual = false
+  const step = ms => (manual ? page.evaluate(n => window.__game.step(n), ms) : page.waitForTimeout(ms))
   const h = {
     page, state, step, url, assert,
-    async load({ manual = true, path = '' } = {}) { await page.goto(url + path, { timeout: 20_000 }); await page.waitForFunction(() => window.__game, null, { timeout: 20_000 }); if (manual) await page.evaluate(() => window.__game.manual(true)) },
+    async load({ manual: m = false, path = '', at = url + path } = {}) { manual = m; await page.goto(at, { timeout: 20_000 }); await page.waitForFunction(() => window.__game, null, { timeout: 20_000 }); if (manual) await page.evaluate(() => window.__game.manual(true)) },
     /** Opens a level and closes its opening talk with real presses. */
     async play(id = 'sandbox', { talk = true } = {}) { await page.evaluate(i => window.__game.start(i), id); await step(2600); if (talk) await h.skipTalk() },
     async skipTalk() { for (let i = 0; i < 40 && (await state()).dialogue; i++) { await page.keyboard.press('Enter'); await step(120) } await step(200) },
     async teleport(x, y) { await page.evaluate(([a, b]) => window.__game.teleport(a * 32, b * 32), [x, y]); await step(250) },
     async hold(keys, ms) { for (const k of [].concat(keys)) await page.keyboard.down(k); await step(ms); for (const k of [].concat(keys)) await page.keyboard.up(k) },
     async press(key, ms = 60) { await page.keyboard.press(key); await step(ms) },
-    async until(fn, { max = 15_000, every = 100, why = 'condition' } = {}) { for (let t = 0; t <= max; t += every) { const s = await state(); if (fn(s)) return s; await step(every) } throw new Error(`timed out waiting for ${why}: ${JSON.stringify({ ...(await state()), entities: undefined, sockets: undefined })}`) },
+    async until(fn, { max = 15_000, every = 100, why = 'condition' } = {}) { for (let t = 0; t <= max; t += every) { const s = await state(); if (await fn(s)) return s; await step(every) } throw new Error(`timed out waiting for ${why}: ${JSON.stringify({ ...(await state()), entities: undefined, sockets: undefined })}`) },
     /** Types a command at the slate prompt and waits until the slate is idle again. */
     async type(line) { await page.keyboard.type(line); await page.keyboard.press('Enter'); await step(100); return h.until(s => !s.slate.busy, { why: `"${line}" to finish` }) },
     output: () => page.locator('.term-out').innerText(),
@@ -56,6 +79,7 @@ for (const file of (await readdir(here)).filter(f => f.endsWith('.spec.mjs')).so
     const title = `${file.replace('.spec.mjs', '')} > ${name}`
     if (!title.includes(filter)) continue
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opts.context })
+    await ctx.addInitScript(watchdog)
     const page = await ctx.newPage()
     page.setDefaultTimeout(10_000)
     const problems = []

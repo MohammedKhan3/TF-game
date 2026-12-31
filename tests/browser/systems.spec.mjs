@@ -1,4 +1,6 @@
 // Systems every chapter shares: journeys, captions, comfort settings, restoring, hidden rooms, feel of movement in numbers.
+import { hands } from './journey.mjs'
+
 const T = 32
 const setting = (page, o) => page.evaluate(q => { const g = window.__game.game; Object.assign(g.settings, q); g.applySettings() }, o)
 
@@ -7,14 +9,14 @@ export default test => {
     await load(); await step(800)
     await page.keyboard.press('Enter'); await step(300); await page.keyboard.press('Escape'); await step(5000)
     await page.evaluate(() => { const g = window.__game.game; g.profile.journal.push('init'); g.save() })
-    await page.reload(); await page.waitForFunction(() => window.__game); await page.evaluate(() => window.__game.manual(true)); await step(800)
+    await page.reload(); await page.waitForFunction(() => window.__game); await step(800)
     await page.getByRole('button', { name: 'Journeys' }).click()
     assert.equal(await page.locator('.slot').count(), 3)
     await page.waitForTimeout(400); await page.screenshot({ path: 'tests/browser/out/journeys.png' })
     await page.locator('.slot').nth(1).getByRole('button', { name: 'Begin here' }).click()
     await step(300); await page.keyboard.press('Escape'); await step(5000)
     assert.deepEqual((await state()).journal, [], 'the second journey starts with an empty journal')
-    await page.reload(); await page.waitForFunction(() => window.__game); await page.evaluate(() => window.__game.manual(true)); await step(800)
+    await page.reload(); await page.waitForFunction(() => window.__game); await step(800)
     await page.getByRole('button', { name: 'Journeys' }).click()
     await page.locator('.slot').nth(0).getByRole('button', { name: 'Continue' }).click(); await step(800)
     assert.deepEqual((await state()).journal, ['init'])
@@ -32,10 +34,11 @@ export default test => {
     assert.equal(await page.evaluate(() => window.__game.game.world.pace), 0.5)
   })
 
-  test('restoring the place puts world and page back, and keeps what was found', async ({ load, page, step, state, skipTalk, teleport, press, type, assert }) => {
-    await load(); await page.evaluate(() => window.__game.start('ch01', { fresh: true })); await step(300); await page.keyboard.press('Escape'); await step(5500); await skipTalk()
+  test('restoring the place puts world and page back, and keeps what was found', async t => {
+    const { load, page, step, state, skipTalk, teleport, press, type, assert } = t; const k = hands(t)
+    await load(); await k.awake()
     await page.evaluate(() => { const w = window.__game.game.world; w.setFlag('coat'); w.setFlag('slate') })
-    await teleport(37, 20); await step(3500); await skipTalk()
+    await teleport(37, 20); await step(300); await k.settle()
     await press('t', 700); await page.keyboard.press('Control+Enter')
     await type('terraform init'); await type('terraform apply'); await type('yes'); await step(3500)
     const at = async () => (await state()).sockets.find(s => s.site === 'outpost-gorge').real
@@ -47,10 +50,11 @@ export default test => {
     assert.ok(s.wear.coat && s.wear.slate)
   })
 
-  test('a bridge longer than needed reaches the hidden loft', async ({ load, page, step, state, skipTalk, teleport, press, type, hold, assert }) => {
-    await load(); await page.evaluate(() => window.__game.start('ch01', { fresh: true })); await step(300); await page.keyboard.press('Escape'); await step(5500); await skipTalk()
+  test('a bridge longer than needed reaches the hidden loft', async t => {
+    const { load, page, step, state, skipTalk, teleport, press, type, hold, assert } = t; const k = hands(t)
+    await load(); await k.awake()
     await page.evaluate(() => { const w = window.__game.game.world; w.setFlag('coat'); w.setFlag('slate') })
-    await teleport(37, 20); await step(3500); await skipTalk()
+    await teleport(37, 20); await step(300); await k.settle()
     await press('t', 700)
     await page.keyboard.press('Control+End'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('End'); await page.keyboard.press('Backspace'); await page.keyboard.type('16')
     await page.keyboard.press('Control+Enter')
@@ -65,7 +69,7 @@ export default test => {
   })
 
   test('movement in numbers: start-up and jump buffer', async ({ load, play, teleport, page, step, state, assert }) => {
-    await load(); await play(); await teleport(8, 20)
+    await load({ manual: true }); await play(); await teleport(8, 20)
     await page.keyboard.down('ArrowRight')
     let ms = 0; let top = 0
     for (; ms < 600; ms += 17) { await step(17); const v = (await state()).player.vx; top = Math.max(top, v); if (v >= 200) break }

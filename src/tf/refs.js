@@ -69,6 +69,7 @@ export function checkRef(t, mod, ctx, attrsOf) {
       }
       const s = t.steps[r.used]
       if (!s) return null
+      if (r.key !== undefined && !res.count && !res.forEach) return err('Unexpected resource instance key', `Because ${resKey(r)} does not have "count" or "for_each" set, references to it must not include an index key. Remove the bracketed index to refer to the single instance of this resource.`, t.range)
       if ((res.count || res.forEach) && s.name !== undefined) return missingKey(resKey(r), res, t)
       const a = s.name !== undefined ? s : t.steps[r.used + 1]
       const attrs = attrsOf?.(res)

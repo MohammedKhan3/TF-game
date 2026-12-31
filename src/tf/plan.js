@@ -16,7 +16,7 @@ export function valsOf(def, inst) {
   return v.v
 }
 export const sensPaths = vals => paths(object(vals), v => v.s).filter(Boolean)
-const objVal = vals => { const v = object(vals); v.resource = true; return v }
+const objVal = (vals, def) => Object.assign(object(vals), { resource: true, hidden: def.hidden })
 
 /** Decides what happens to one instance. prior: Map|null, conf: Map. Returns {action, after, replacePaths}. */
 export function planInstance(def, prior, conf, { ignore = [], force = false, replace = undefined } = {}) {
@@ -225,7 +225,7 @@ export class Planner {
         if (!this.targeted(address, res.addr)) {
           const p = this.prior.get(address)
           this.done.set(address, 'skipped')
-          return [key, p ? objVal(valsOf(def, p)) : object(Object.entries(def.attrs).map(([n, a]) => [n, unknown(a.type)]))]
+          return [key, p ? objVal(valsOf(def, p), def) : object(Object.entries(def.attrs).map(([n, a]) => [n, unknown(a.type)]))]
         }
         this.done.set(address, 'planned')
         return [key, res.mode === 'data' ? this.data(act) : this.managed(act)]
@@ -260,7 +260,7 @@ export class Planner {
     const failed = this.ev.conditions('Resource precondition failed', lc.preconditions, mi, rep, null)
     if (failed.length) throw new TfError(failed)
     this.actions.set(address, act)
-    const value = objVal(p.after)
+    const value = objVal(p.after, def)
     const after = this.ev.conditions('Resource postcondition failed', lc.postconditions, mi, rep, value)
     if (after.length) throw new TfError(after)
     return value
@@ -294,13 +294,13 @@ export class Planner {
     if (pending || ![...conf.values()].every(deepKnown)) {
       const after = new Map(Object.entries(def.attrs).map(([n, a]) => [n, conf.get(n).v === null && a.computed ? unknown(a.type) : conf.get(n)]))
       this.actions.set(address, { ...act, action: 'read', before: null, after, replacePaths: [], reason: pending ? 'dependency_pending' : 'config_unknown' })
-      return objVal(after)
+      return objVal(after, def)
     }
     this.out(`${address}: Reading...`)
     const after = readData(this.cloud, act, conf)
     this.out(`${address}: Read complete after 0s${after.get('id').v === null ? '' : ` [id=${after.get('id').v}]`}`)
     this.actions.set(address, { ...act, action: 'no-op', before: after, after, replacePaths: [] })
-    return objVal(after)
+    return objVal(after, def)
   }
 
   orphans() {

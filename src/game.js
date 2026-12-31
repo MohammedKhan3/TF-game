@@ -12,6 +12,8 @@ import title from './content/chapters/title.js'
 import { emptyProfile, eraseProfile, loadProfile, loadSettings, saveProfile, saveSettings, selectSlot } from './save.js'
 import { drawGirders, girderWidth } from './ui/logo.js'
 import { UI } from './ui/ui.js'
+import { h } from './ui/dom.js'
+import { PEOPLE } from './world/art/people.js'
 import { compile } from './world/compile.js'
 import { Director } from './world/director.js'
 import { Mastery } from './world/mastery.js'
@@ -44,12 +46,12 @@ export class Game {
     this.input.onPress = a => this.press(a)
     for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => this.audio.unlock(), { capture: true })
     addEventListener('resize', () => this.resize())
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { this.save(); this.audio.ctx?.suspend?.() } else { this.last = performance.now(); this.audio.ctx?.resume?.() } })
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { this.save(); this.audio.ctx?.suspend?.() } else { this.stamp = performance.now(); this.audio.ctx?.resume?.() } })
     addEventListener('pagehide', () => this.save())
     this.applySettings(true)
     this.resize()
     this.toTitle(true)
-    this.last = performance.now()
+    this.stamp = performance.now() // time of the previous frame. The last command lives in `lastRun`: never share a field between the two.
     requestAnimationFrame(t => this.frame(t))
   }
 
@@ -78,26 +80,29 @@ export class Game {
     this.world.resize(w, h, px)
     this.draw(0) // setting the canvas size cleared it
   }
-  /** Vignette and grain are separate layers over the canvas: the browser composites them for free. */
+  /**
+   * Vignette and a still grain in one layer over the canvas. Nothing in it ever changes or blends, so the browser composites it for
+   * next to nothing. (A moving grain with a blend mode cost a third of the frame rate on machines without a graphics card.)
+   */
   film() {
-    const day = this.world?.th.day
+    const day = !!this.world?.th.day
+    if (this.filmed === day) return
+    this.filmed = day
     const v = document.getElementById('vignette')
-    v.width = 240; v.height = 135
+    const [W, H] = [960, 540]
+    v.width = W; v.height = H
     const g = v.getContext('2d')
-    g.setTransform(120, 0, 0, 67.5, 120, 67.5)
-    const c = day ? '60,78,96' : '4,6,11'
-    const gr = g.createRadialGradient(0, -0.05, 0, 0, -0.05, 1.5)
-    for (const [o, a] of [[0, 0], [0.5, 0], [0.78, 0.34], [1, 0.8]]) gr.addColorStop(o, `rgba(${c},${day ? a * 0.6 : a})`)
-    g.fillStyle = gr; g.fillRect(-1, -1, 2, 2)
-    const n = document.getElementById('grain')
-    if (n.dataset.ok) return
-    n.dataset.ok = '1'
-    n.width = 960; n.height = 600
-    const q = n.getContext('2d')
-    const d = q.createImageData(960, 600)
-    for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = Math.random() * 255; d.data[i + 3] = 255 }
-    q.putImageData(d, 0, 0)
-    this.grainEl = n
+    const d = g.createImageData(W, H)
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
+      const r = Math.hypot(x / W * 2 - 1, y / H * 2 - 1 + 0.05) / 1.5
+      const dark = r < 0.5 ? 0 : r < 0.78 ? (r - 0.5) / 0.28 * 0.34 : 0.34 + Math.min(1, (r - 0.78) / 0.22) * 0.46
+      const n = Math.random() - 0.5
+      const a = dark * (day ? 0.6 : 1)
+      const grain = Math.abs(n) * 0.085
+      const up = n > 0 ? grain * 150 / (a + grain) : 0
+      d.data[i] = (day ? 60 : 4) + up; d.data[i + 1] = (day ? 78 : 6) + up; d.data[i + 2] = (day ? 96 : 11) + up; d.data[i + 3] = (a + grain) * 255
+    }
+    g.putImageData(d, 0, 0)
   }
   get touchOn() { return this.ui.touch.on && this.input.lastDevice === 'touch' }
   applySettings(boot) {
@@ -109,7 +114,6 @@ export class Game {
     c.classList.toggle('plainfont', s.readableFont)
     c.classList.toggle('contrast', s.highContrast)
     c.classList.toggle('still', s.reducedMotion)
-    c.classList.toggle('plain', this.lean === true)
     this.input.toggles = { down: s.toggleCrouch, jump: s.toggleSail, look: s.toggleLook }
     this.input.bind(s.keys)
     if (this.world) { this.world.pace = s.unhurried ? 0.5 : 1; this.world.camera.shake = s.shake && !s.reducedMotion ? 1 : 0; this.world.player.assist = s.assistJump }
@@ -132,7 +136,7 @@ export class Game {
   }
   build(level, saved) {
     this.level = level
-    this.last = null
+    this.lastRun = null
     this.mastery.files = undefined
     if (typeof level.config === 'object') chapters[level.id] = level.config
     this.session = openChapter(typeof level.config === 'string' ? level.config : level.id, saved?.session ?? null)
@@ -245,14 +249,14 @@ export class Game {
   workspaces() { return Object.keys(this.session.ws).map(id => { const i = this.wsInfo(id); const locked = i.locked === undefined ? false : typeof i.locked === 'function' ? !!i.locked(this.ctx()) : !this.world.flags[i.locked]; return { id, label: i.label ?? id, locked, hidden: i.hidden && locked } }).filter(w => !w.hidden) }
   useWorkspace(id) { if (this.activeWs === id) return; this.ws?.abandon(); this.ui.slate.prompt(null); this.world.clearPlan(); this.ui.plan(null); this.activeWs = id }
   /** What predicates, triggers and conditions receive. */
-  ctx() { const ws = this.ws; const w = this.world; return { s: this.session, session: this.session, ws, workspaces: this.session.ws, cloud: this.session.cloud, state: ws?.state, outputs: Object.fromEntries(Object.entries(ws?.state?.outputs ?? {}).map(([k, o]) => [k, o.value])), flags: w.flags, taken: w.taken, last: this.last ?? null, jumps: w.jumps, player: { x: w.player.cx / TILE, y: w.player.feet / TILE, grounded: w.player.grounded }, entities: w.byId, sockets: Object.fromEntries(w.sockets.map(q => [q.id, q])), solved: this.director?.solved ?? new Set(), quest: this.director?.quest, game: this } }
+  ctx() { const ws = this.ws; const w = this.world; return { s: this.session, session: this.session, ws, workspaces: this.session.ws, cloud: this.session.cloud, state: ws?.state, outputs: Object.fromEntries(Object.entries(ws?.state?.outputs ?? {}).map(([k, o]) => [k, o.value])), flags: w.flags, taken: w.taken, last: this.lastRun ?? null, jumps: w.jumps, player: { x: w.player.cx / TILE, y: w.player.feet / TILE, grounded: w.player.grounded }, entities: w.byId, sockets: Object.fromEntries(w.sockets.map(q => [q.id, q])), solved: this.director?.solved ?? new Set(), quest: this.director?.quest, game: this } }
 
   openSlate(ws, from) {
     if (this.mode !== 'play' || this.ui.modal || this.cinematic || this.ui.dialogue.active || this.ui.slate.open) return
     if (this.level.slate !== undefined && !this.slateReady()) { this.director.speak(this.level.slate.missing ?? [{ who: 'nib', text: 'Nothing to write on yet.' }]); return }
     if (ws && this.session.ws[ws]) this.useWorkspace(ws)
     else if (this.workspaces().find(w => w.id === this.activeWs)?.locked) { const o = this.workspaces().find(w => !w.locked); if (o) this.useWorkspace(o.id) }
-    this.slateFrom = from ? this.world.byId[from] : null
+    this.slateFrom = this.world.slateAt = from ? this.world.byId[from] : null
     this.input.enabled = false
     this.input.reset()
     this.world.art.pose = 'slate'
@@ -270,7 +274,7 @@ export class Game {
     this.input.enabled = !this.ui.modal
     this.input.reset()
     this.world.art.pose = null
-    this.slateFrom = null
+    this.slateFrom = this.world.slateAt = null
     if (!this.world.ghosts.length) this.planFocus = null
     if (!quiet) { this.audio.play('close'); this.director?.emit('slate-closed') }
     this.save()
@@ -337,7 +341,7 @@ export class Game {
     this.ui.slate.refresh()
     const at = r.diagnostics.find(d => d.file && d.line && this.ws.files[d.file] !== undefined)
     if (r.cancelled) r.plan ??= this.asked
-    this.last = { cmd: r.command, ok: r.ok, where: at ? { file: at.file, line: at.line } : null, summaries: r.diagnostics.map(d => d.summary), plan: r.plan ?? null, steps: r.steps ?? null, cancelled: !!r.cancelled, chapter: this.level.id, ws: this.activeWs }
+    this.lastRun = { cmd: r.command, ok: r.ok, where: at ? { file: at.file, line: at.line } : null, summaries: r.diagnostics.map(d => d.summary), plan: r.plan ?? null, steps: r.steps ?? null, cancelled: !!r.cancelled, chapter: this.level.id, ws: this.activeWs }
     this.mastery.record(r)
     const had = this.director.solved.size
     this.director.check()
@@ -360,7 +364,7 @@ export class Game {
     if (r.diagnostics.some(x => /state lock/.test(x.summary))) return say('sys.nib.locked')
     if (!r.ok && r.steps?.length) return say('sys.nib.apply_partial')
     if (!r.ok) return this.stats.sinceFail++ % 2 ? null : say('sys.nib.validate_fail')
-    if (r.steps?.length) return say('sys.nib.apply_ok')
+    if (r.steps?.length) return say(r.steps.some(s => s.action !== 'delete') ? 'sys.nib.apply_ok' : 'sys.nib.apply_gone')
     if (cmd === 'validate') return say('sys.nib.validate_ok')
     if (!p || r.prompt) return null
     if (this.stats.plans === 5 && !this.profile.nibPlans) { this.profile.nibPlans = true; return say('sys.nib.plan_nib') }
@@ -384,7 +388,8 @@ export class Game {
     const fresh = [ids].flat().filter(id => CONCEPTS[id] && !this.profile.journal.includes(id))
     if (!fresh.length) return
     this.profile.journal.push(...fresh)
-    for (const id of fresh) this.ui.toast(CONCEPTS[id].title, 'journal', 'New in the journal')
+    // The journal keeps the course vocabulary to itself; over the world it is only news that there is more to read.
+    this.ui.toast(fresh.length > 1 ? 'Some new pages' : 'A new page', 'journal', 'In the journal')
   }
   achieve(id) { if (this.profile.achievements.includes(id)) return; this.profile.achievements.push(id); const a = { ...ACHIEVEMENTS, ...this.level.achievements }[id]; this.audio.play('achievement'); this.ui.toast(a?.title ?? id, 'star', a?.text ?? 'Achievement'); this.save() }
   hint() { if (this.mode !== 'play' || this.cinematic || this.ui.dialogue.active) return; const h = this.director.hint(); if (h?.hint) this.stats.hints = (this.stats.hints ?? 0) + 1; this.ui.tutor.done('hint') }
@@ -398,7 +403,8 @@ export class Game {
     const side = this.director.puzzles().filter(p => p.optional)
     const papers = Object.keys(l.lore ?? {}).filter(id => id.startsWith('lore.'))
     const room = side.find(p => p.room)
-    const stats = { ...this.stats, papers: papers.filter(id => this.profile.lore.includes(id)).length, papersOf: papers.length, room: room ? this.director.solved.has(room.id) : null, found: pick.filter(e => this.world.taken[e.id]).length, foundOf: pick.length, optional: side.filter(p => this.director.solved.has(p.id)).length, optionalOf: side.length }
+    const standing = type => this.session.cloud.list(type).length
+    const stats = { ...this.stats, bridges: standing('reach_bridge'), lamps: standing('reach_lamp'), papers: papers.filter(id => this.profile.lore.includes(id)).length, papersOf: papers.length, room: room ? this.director.solved.has(room.id) : null, found: pick.filter(e => this.world.taken[e.id]).length, foundOf: pick.length, optional: side.filter(p => this.director.solved.has(p.id)).length, optionalOf: side.length }
     if (next && !next.hidden) this.profile.current = next.id
     this.profile.chapters[l.id].stats = stats
     this.mastery.check('complete', { id: l.id })
@@ -414,19 +420,21 @@ export class Game {
     const c = typeof id === 'string' ? this.level.cinematics?.[id] ?? CINEMATICS[id] : id
     if (!c) throw new Error(`no cinematic "${id}"`)
     this.closeSlate(true)
-    this.cinematic = { c, i: 0, t: 0, done }
+    this.cinematic = { c, i: 0, t: 0, total: 0, done }
     this.ui.skipEl.hidden = false
     if (c.mood) this.audio.setMood({ ...this.world.th.music, ...c.mood })
     this.showCaption()
   }
-  showCaption() { const s = this.cinematic?.c.shots[this.cinematic.i]; this.ui.caption.hidden = !s?.caption; if (s?.caption) { this.ui.caption.textContent = s.caption; this.ui.caption.classList.remove('in'); void this.ui.caption.offsetWidth; this.ui.caption.classList.add('in') } }
+  /** A key that was meant for the last line of talk never cuts a scene: confirm keys wake up after 1.5 s, and never for a closing shot. */
+  get canAdvance() { const c = this.cinematic; return !c.c.firm && c.total >= 1.5 }
+  showCaption() { const s = this.cinematic?.c.shots[this.cinematic.i]; this.ui.caption.hidden = !s?.caption; if (s?.caption) { this.ui.caption.replaceChildren(...(s.who ? [h('b', { style: `color:${PEOPLE[s.who].color}` }, PEOPLE[s.who].name.split(' ')[0])] : []), s.caption); this.ui.caption.classList.remove('in'); void this.ui.caption.offsetWidth; this.ui.caption.classList.add('in') } }
   skipCinematic() { const c = this.cinematic; if (!c) return; this.cinematic = null; this.ui.caption.hidden = true; this.ui.skipEl.hidden = true; this.fade = 1; this.fadeGoal = 0; if (c.c.mood) this.audio.setMood({ ...this.world.th.music, ...this.level.music }); c.done?.() }
-  updateCinematic(dt) { const c = this.cinematic; c.t += dt; if (c.t >= c.c.shots[c.i].dur) { c.i++; c.t = 0; if (c.i >= c.c.shots.length) this.skipCinematic(); else this.showCaption() } }
+  updateCinematic(dt) { const c = this.cinematic; c.t += dt; c.total += dt; if (c.t >= c.c.shots[c.i].dur) { c.i++; c.t = 0; if (c.i >= c.c.shots.length) this.skipCinematic(); else this.showCaption() } }
 
   // --- input
   press(a) {
     if (a === 'mute') { this.settings.muted = !this.settings.muted; this.applySettings(); this.ui.toast(this.settings.muted ? 'Muted' : 'Sound on', 'hint'); return true }
-    if (this.cinematic) { if (a === 'pause') this.skipCinematic(); else if (['confirm', 'jump', 'interact'].includes(a)) this.cinematic.t = this.cinematic.c.shots[this.cinematic.i].dur; return true }
+    if (this.cinematic) { if (a === 'pause') this.skipCinematic(); else if (['confirm', 'jump', 'interact'].includes(a) && this.canAdvance) this.cinematic.t = this.cinematic.c.shots[this.cinematic.i].dur; return true }
     if (this.ui.modal) { const top = this.ui.stack.at(-1).id; if (a === 'pause' || (a === 'journal' && top === 'journal') || (a === 'inventory' && top === 'bag') || (['interact', 'confirm'].includes(a) && top === 'reader')) this.ui.back(); return true }
     if (this.mode !== 'play') return true
     if (this.ui.dialogue.active) { if (['confirm', 'jump', 'interact'].includes(a) && !this.ui.dialogue.options) this.ui.dialogue.next(); else if (a === 'pause') this.ui.pause(); return true }
@@ -443,8 +451,8 @@ export class Game {
   frame(now) {
     requestAnimationFrame(t => this.frame(t))
     if (this.manual) return
-    const dt = Math.min((now - this.last) / 1000, 0.1)
-    this.last = now
+    const dt = clamp((now - this.stamp) / 1000, 0, 0.1)
+    this.stamp = now
     this.tick(dt)
     this.perf.frames++
     this.perf.since ??= now
@@ -458,9 +466,9 @@ export class Game {
     if (document.hidden) return
     const steps = [1, 0.86, 0.72, 0.6, 0.5]
     this.step ??= 0
-    this.calm = this.perf.fps >= 56 && this.perf.draw < 5 ? (this.calm ?? 0) + 1 : 0
+    this.calm = this.perf.fps >= 57 && this.perf.draw < 10 ? (this.calm ?? 0) + 1 : 0
     this.slow = this.perf.fps < 50 ? (this.slow ?? 0) + 1 : 0
-    const go = n => { this.step = n; this.quality = steps[n]; this.lean = n >= 2; document.documentElement.classList.toggle('plain', this.lean); this.slow = this.calm = 0; this.resize() }
+    const go = n => { this.step = n; this.quality = steps[n]; this.slow = this.calm = 0; this.resize() }
     if (this.slow >= 2 && this.step < steps.length - 1) { if (this.rose && this.time - this.rose < 12) this.wait = Math.min(480, (this.wait ?? 15) * 4); go(this.step + 1) } else if (this.step && this.calm >= (this.wait ?? 15)) { this.rose = this.time; go(this.step - 1) }
   }
   tick(dt) {
@@ -472,7 +480,6 @@ export class Game {
     this.perf.worst = Math.max(this.perf.worst, ms)
     if (ms < 9) this.world.prefetch()
     this.ui.frame()
-    if (!this.settings.reducedMotion && (this.beat = ((this.beat ?? 0) + 1) % 4) === 0) this.grainEl.style.transform = `translate(${Math.random() * 90 | 0}px, ${Math.random() * 90 | 0}px)`
   }
   update(dt) {
     this.time += dt
@@ -515,7 +522,7 @@ export class Game {
   updateCamera(dt) {
     const cam = this.world.camera
     const open = this.ui.slate.open && this.mode === 'play'
-    cam.cover = open ? this.ui.slate.el.offsetHeight / Math.max(1, this.view.cssH) : 0
+    cam.cover = open ? this.ui.slate.height / Math.max(1, this.view.cssH) : 0
     if (!open && this.sent) { this.world.nib.goal = null; this.sent = false }
     const P = this.world.player
     const nearest = () => { let best = null; for (const e of this.world.entities) if (e.type === 'terminal' && e.frame && (!e.ws || e.ws === this.activeWs)) { const f = e.frame; const d = Math.max(f[0] * TILE - P.cx, P.cx - (f[0] + f[2]) * TILE, 0) + Math.abs(P.feet - (f[1] + f[3] / 2) * TILE) * 0.2; if (!best || d < best.d) best = { d, f } } return best?.f }
@@ -540,10 +547,15 @@ export class Game {
   draw(dt) {
     const { g, view } = this
     g.setTransform(view.px, 0, 0, view.px, 0, 0)
-    g.imageSmoothingQuality = 'medium'
+    g.imageSmoothingQuality = 'low'
     if (this.cinematic) this.drawCinematic(g)
     else {
-      this.world.draw(g, dt, this.acc / STEP, { reduced: this.settings.reducedMotion, slate: this.ui.slate.open })
+      // What the slate covers is not painted.
+      const cam = this.world.camera
+      const free = this.ui.slate.open && cam.cover && cam.coverT > cam.cover * 0.985 ? view.h * (1 - Math.min(cam.cover, cam.coverT)) + 24 : 0
+      if (free) { g.save(); g.beginPath(); g.rect(0, 0, view.w, free); g.clip() }
+      this.world.draw(g, dt, this.acc / STEP, { reduced: this.settings.reducedMotion, slate: this.ui.slate.open, covered: !!free })
+      if (free) g.restore()
       if (this.mode === 'title') this.drawTitle(g)
     }
     if (this.fade > 0.002) { g.fillStyle = `rgba(5,7,12,${this.fade})`; g.fillRect(0, 0, view.w, view.h) }
@@ -587,7 +599,7 @@ export class Game {
   state() {
     const w = this.world
     const d = this.director
-    return { scene: this.cinematic ? 'cinematic' : this.mode, chapter: this.level.id, ...w.summary(), flags: { ...w.flags }, taken: { ...w.taken }, quest: d?.quest ?? null, questText: d?.questText ?? null, hintReady: d?.hints.ready ?? false, keys: this.ui.tutor.id, wear: { coat: w.art.coat, slate: w.art.slate }, mastery: { ...this.profile.mastery }, achievements: [...this.profile.achievements], solved: [...(d?.solved ?? [])], inventory: this.found.map(f => f.id), journal: [...this.profile.journal], lore: [...this.profile.lore], dialogue: this.ui.dialogue.lines ? { who: this.ui.dialogue.lines[this.ui.dialogue.i]?.who, text: this.ui.dialogue.full, i: this.ui.dialogue.i, of: this.ui.dialogue.lines.length } : null, bark: d?.bark?.line.text ?? null, measure: w.ruler ? w.ruler.tiles : null, prompt: w.nearest ? w.promptText : null, slate: { open: this.ui.slate.open, file: this.ui.slate.file, awaiting: this.ui.slate.awaiting?.kind ?? null, busy: this.busy }, menu: this.ui.stack.map(s => s.id), camera: { x: Math.round(w.camera.x), y: Math.round(w.camera.y), zoom: Number(w.camera.zoom.toFixed(3)), w: this.view.w, h: this.view.h, free: this.view.h * (1 - w.camera.cover) }, stats: { ...this.stats }, fade: this.fade, fps: this.perf.fps, draw: Number(this.perf.draw.toFixed(2)), activeWs: this.activeWs, level: { w: w.size.w, h: w.size.h } }
+    return { time: this.time, held: !!d?.blocking || this.fade > 0, scene: this.cinematic ? 'cinematic' : this.mode, chapter: this.level.id, ...w.summary(), flags: { ...w.flags }, taken: { ...w.taken }, quest: d?.quest ?? null, questText: d?.questText ?? null, hintReady: d?.hints.ready ?? false, keys: this.ui.tutor.id, wear: { coat: w.art.coat, slate: w.art.slate }, mastery: { ...this.profile.mastery }, achievements: [...this.profile.achievements], solved: [...(d?.solved ?? [])], inventory: this.found.map(f => f.id), journal: [...this.profile.journal], lore: [...this.profile.lore], dialogue: this.ui.dialogue.lines ? { who: this.ui.dialogue.lines[this.ui.dialogue.i]?.who, text: this.ui.dialogue.full, i: this.ui.dialogue.i, of: this.ui.dialogue.lines.length } : null, bark: d?.bark?.line.text ?? null, measure: w.ruler ? w.ruler.tiles : null, prompt: w.nearest ? w.promptText : null, slate: { open: this.ui.slate.open, file: this.ui.slate.file, awaiting: this.ui.slate.awaiting?.kind ?? null, busy: this.busy }, menu: this.ui.stack.map(s => s.id), camera: { x: Math.round(w.camera.x), y: Math.round(w.camera.y), zoom: Number(w.camera.zoom.toFixed(3)), w: this.view.w, h: this.view.h, free: this.view.h * (1 - w.camera.cover) }, stats: { ...this.stats }, fade: this.fade, fps: this.perf.fps, draw: Number(this.perf.draw.toFixed(2)), activeWs: this.activeWs, level: { w: w.size.w, h: w.size.h } }
   }
 }
 export { damp }

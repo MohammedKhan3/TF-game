@@ -32,6 +32,8 @@ export function trap(el, { arrows = true } = {}) {
 export function rich(text) { return text.split(/(\*[^*]+\*)/).filter(Boolean).map(s => (s[0] === '*' && s.at(-1) === '*' && s.length > 2 ? h('em', {}, s.slice(1, -1)) : s)) }
 export const ICONS = {
   slate: 'M5 3h14v18H5zM8 7h8M8 11h5M8 15h7', journal: 'M4 4h7a2 2 0 0 1 1 1 2 2 0 0 1 1-1h7v15h-7a2 2 0 0 0-1 1 2 2 0 0 0-1-1H4zM12 5v14', bag: 'M6 8h12l1 12H5zM9 8a3 3 0 0 1 6 0', pause: 'M8 5v14M16 5v14', hint: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z', quest: 'M12 3l8 9-8 9-8-9z',
+  hand: 'M9 12V5a1.5 1.5 0 0 1 3 0v6M12 11V4a1.5 1.5 0 0 1 3 0v7M15 11V6a1.5 1.5 0 0 1 3 0v8c0 4-2.5 7-6 7-3 0-4.5-1.5-6-4.5L4 13a1.6 1.6 0 0 1 2.6-1.800L9 14',
+  back: 'M8 5L3 10l5 5M3 10h11a6 6 0 0 1 0 12h-3', close: 'M5 5l14 14M19 5L5 19',
   star: 'M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z',
 }
 const NS = 'http://www.w3.org/2000/svg'
