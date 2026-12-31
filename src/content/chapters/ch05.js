@@ -117,7 +117,7 @@ const chapter = {
     stair: { zone: 'hall', solved: [c => { if (!c.flags['ch5.dropped']) c.flags['ch5.accepted'] = true }, ['mood', 'happy'], ['say', 'ch5.nib.agree'], ['beat', 1.6], (c, g) => g.director.setQuest(c.flags.ticket ? 'Ring for the gate.' : "A reader's ticket, from the balcony.")] },
     stacks: { zone: 'mezzanine', here: [36, 27, 26, 7], solved: [['quest', null], ['mood', 'wonder'], (c, g) => c.flags['ch5.accepted'] && g.achieve('both_ways'), ['say', 'ch5.companion.stacks_ok'], ['beat', 2], ['quest', 'Across, to the stacks.']] },
     volume: { zone: 'stacks', here: [58, 20, 22, 14], solved: [['mood', 'happy'], ['say', 'ch5.companion.volume_ok'], ['beat', 1.6], ['quest', 'Up the shelves, to 2209.']] },
-    gap: { zone: 'alcove', bypass: [54, 18, 5, 3], room: 'alcove', solved: [['sfx', 'secret'], ['bark', 'ch5.nib.gap']] },
+    gap: { zone: 'alcove', here: [53, 17, 7, 4], bypass: [54, 18, 5, 3], room: 'alcove', solved: [['sfx', 'secret'], ['bark', 'ch5.nib.gap']] },
   },
   hints: [
     { id: 'meet', when: g => !has(g, 'ch5.met'), tiers: ["There's a light on at the desk. Left of the door."] },

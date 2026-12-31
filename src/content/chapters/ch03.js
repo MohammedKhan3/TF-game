@@ -117,7 +117,7 @@ const chapter = {
     ask: { zone: 'basins', solved: [['quest', null], ['mood', 'wonder'], ['bark', 'ch3.companion.ask_ok'], ['beat', 2.6], (c, g) => { if (!c.solved.has('culvert')) g.director.setQuest('Something has opened, low in the west wall.') }] },
     culvert: { zone: 'basins', bypass: [50.6, 29, 3, 2.2], solved: [(c, g) => g.director.bypass('ask'), ['quest', null], ['say', 'ch3.thole.culvert_ok'], ['beat', 2.4], (c, g) => { if (!c.flags['used:lever']) g.director.setQuest('Through the low culverts, to the pump room.') }] },
     door: { zone: 'vestibule', solved: [['quest', null], readAloud, ['say', 'ch3.thole.output'], ['sfx', 'thud'], ['shake', 0.12], ['beat', 2.4], ['quest', 'It has opened.'], (c, g) => { g.world.byId.door.on = false }] },
-    dome: { zone: 'dome', bypass: [32, 15, 4, 3.2], room: 'dome', solved: [['sfx', 'secret']] },
+    dome: { zone: 'dome', here: [31, 14, 5, 4.2], bypass: [32, 15, 4, 3.2], room: 'dome', solved: [['sfx', 'secret']] },
   },
   hints: [
     { id: 'shut', when: g => g.at.x < 13 && g.at.y > 24 && !floatOpen(L.floats[0], basins({ session: g.s })), tiers: ['That shutter opens for the water, not for us.', 'Five to seven, it says. West was up there a moment ago.', 'Five does for both: this shutter, and the low ones.'] },

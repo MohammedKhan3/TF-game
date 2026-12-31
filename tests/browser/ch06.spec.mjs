@@ -64,6 +64,7 @@ export async function journey(t, { begun = false } = {}) {
 
   // Three scaffolds, one floor, one page.
   await k.walk(40.5, 0.3); await k.settle(); await show('15-landing')
+  assert.equal((await state()).checkpoint, 'check-landing', 'a reload now returns to the landing, not to the mine head')
   await k.walk(43.5); await k.settle(); await k.use(); await k.read(); await k.settle()
   await k.walk(40.5, 0.3); await k.use(); await step(700); await k.settle(); assert.ok((await state()).slate.open)
   await k.swap(); await type('terraform destroy'); await step(1300); await show('16-four-red')

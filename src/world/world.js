@@ -25,6 +25,15 @@ const box = a => { const o = Array.isArray(a) ? { x: a[0], y: a[1], w: a[2], h: 
 const lampAt = (w, m) => { const s = w.sockets.find(q => q.type === 'reach_lamp' && q.site === m.site); return !!s?.solid && plateLit(m.x / TILE, m.y / TILE, m.hook, s.real.shape.radius) }
 const TILE_KEYS = ['x', 'y', 'w', 'h', 'x2', 'y2', 'rise', 'len', 'r', 's', 'sag', 'pipe', 'datum', 'from', 'to']
 
+/** Three or more instances of one block that would each say the same thing are named once, on the first of them: {lead, keys} by socket. */
+function groupGhosts(list) {
+  const by = new Map()
+  for (const s of list) { const a = s.ghost.address; if (!s.def.brief && /\[/.test(a ?? '')) { const k = `${s.ghost.kind} ${a.replace(/\[[^\]]*\]/g, '')}`; by.set(k, [...(by.get(k) ?? []), s]) } }
+  const out = new Map()
+  for (const group of by.values()) if (group.length > 2) { const keys = group.map(s => /\["?([^"\]]+)"?\]/.exec(s.ghost.address)[1]); group.forEach((s, i) => out.set(s, { lead: !i, keys })) }
+  return out
+}
+
 export class World {
   /** hooks: {sound, emit, run, talk, openSlate, collect, setCheckpoint, onFall, ctx} supplied by the game. */
   constructor(level, session, hooks, opts = {}) {
@@ -343,6 +352,16 @@ export class World {
   }
 
   // --- static chunks: walls and decor behind, terrain in front of them
+  /** Past the last column of a level (only a touch screen looks there) it is simply dark. */
+  drawEnds(g, view) {
+    for (const [edge, dir] of [[0, -1], [this.size.w, 1]]) {
+      if (dir < 0 ? view.x >= 0 : view.x + view.w <= this.size.w) continue
+      g.fillStyle = linear(g, edge, 0, edge + dir * TILE * 3, 0, [[0, 'rgba(5,7,12,0)'], [1, 'rgba(5,7,12,.92)']])
+      g.fillRect(dir < 0 ? view.x - 4 : edge, view.y - 4, dir < 0 ? edge - view.x + 4 : view.x + view.w - edge + 4, view.h + 8)
+    }
+  }
+  /** High contrast: the back layers go flat under one colour, so that what can be stood on is all that has a shape. */
+  setFlat(on) { const flat = on ? (this.th.day ? 'rgba(236,240,244,.72)' : 'rgba(7,10,16,.76)') : null; if (flat !== (this.flat ?? null)) { this.flat = flat; this.chunks.clear() } }
   resize(vw, vh, scale) { this.camera.w = vw; this.camera.h = vh; if (this.scale !== scale) { this.scale = scale /* chunks of another sharpness are repainted one a frame: see drawChunks */ } this.backdrop.build(vw, vh, scale) }
   chunk(cx, cy, again = false) {
     const key = `${cx},${cy}`
@@ -362,8 +381,11 @@ export class World {
         const z = d => d.z ?? PROPS[d.type].z ?? 0
         props.sort((a, b) => z(a) - z(b))
         props.filter(d => z(d) < 5).forEach(paint)
+        if (this.flat) { g.save(); g.globalCompositeOperation = 'source-atop'; g.fillStyle = this.flat; g.fillRect(area.x - 2, area.y - 2, area.w + 4, area.h + 4); g.restore() }
         paintTerrain(g, area, this.solidList, this.edges, this.th)
         for (const s of this.oneWays) if (overlap(wide, { ...s, h: 26 })) paintOneWay(g, s, this.th)
+        // ... and everything that carries a foot gets a hard line along its top.
+        if (this.flat) { g.fillStyle = this.th.day ? '#111820' : '#fff3d6'; for (const e of this.edges) if (e.side === 'top') g.fillRect(e.x0, e.y, e.x1 - e.x0, 2); for (const s of this.oneWays) g.fillRect(s.x, s.y, s.w, 2) }
         for (const l of this.fixedLadders) if (overlap(wide, l)) paintLadder(g, l, this.th)
         props.filter(d => z(d) >= 5).forEach(paint)
       }
@@ -409,13 +431,15 @@ export class World {
     cam.x = snap(cam.x); cam.y = snap(cam.y)
     const view = cam.view
     this.chunkUse++
-    this.backdrop.draw(g, cam, dt, this.bounds)
+    if (!this.level.behind?.covers?.(view, this)) this.backdrop.draw(g, cam, dt, this.bounds)
     if (this.weather) this.outdoors(g, cam, () => this.weather.draw(g, cam, false))
     g.save()
     g.scale(cam.zoom, cam.zoom)
     g.translate(-cam.x, -cam.y)
     const near = (b, m = 120) => b.x < view.x + view.w + m && b.x + b.w > view.x - m && b.y < view.y + view.h + m && b.y + b.h > view.y - m
     this.level.behind?.(g, view, this) // the far walls of an interior (art/mural.js)
+    if (this.flat) { g.fillStyle = this.flat; g.fillRect(view.x - 4, view.y - 4, view.w + 8, view.h + 8) }
+    this.drawEnds(g, view)
     // Water and basins sit behind the terrain so that shores overlap them.
     for (const s of this.sockets) if (s.type === 'reach_cistern' && near(s.bounds(), 300)) s.draw(g, th, t, this)
     this.drawChunks(g, view, cam)
@@ -454,7 +478,10 @@ export class World {
     g.translate(-cam.x, -cam.y)
     this.labels.begin(cam, ui.scale)
     const faint = this.stale ? 0.4 : 1
-    for (const s of this.sockets) if (s.ghost && near(s.bounds(), this.reading ? -30 : 200)) { /* while a plan is read aloud, only what is in the picture is labelled */ g.globalAlpha = faint; s.drawGhost(g, th, t, this.labels, !ui.reduced, faint); g.globalAlpha = 1 }
+    // While a plan is read aloud, only what is in the picture is labelled.
+    const shown = this.sockets.filter(s => s.ghost && near(s.bounds(), this.reading ? -30 : 200))
+    const groups = groupGhosts(shown)
+    for (const s of shown) { g.globalAlpha = faint; s.drawGhost(g, th, t, this.labels, !ui.reduced, faint, groups.get(s)); g.globalAlpha = 1 }
     for (const d of this.liveDecor) if (PROPS[d.type].glint && d.shown !== false && near(this.propBox(d), 60)) { g.save(); PROPS[d.type].glint(g, d, th, t, this); g.restore() }
     for (const s of this.sockets) if (s.ghost && s.type === 'reach_lamp') this.drawReach(g, s, cam.zoom, this.labels)
     for (const r of this.reads) readRing(g, r.at?.x ?? this.nib.x, r.at?.y ?? this.nib.y, r.t, !ui.reduced)

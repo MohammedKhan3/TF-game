@@ -279,7 +279,7 @@ terraform {
   backend "s3" {
     bucket       = "outpost"
     key          = "next/terraform.tfstate"
-    region       = "farrow"
+    region       = "eu-west-1"
     use_lockfile = true
   }
 
@@ -454,7 +454,7 @@ Heights are measured from the vault datum (y 34): water surface `s` lies at y `3
 
 **Puzzle `door`** (*apply*). Quest: "Raise all of it. Then say so." After the lever the same water must stand at 7 to 9. Three hand-written numbers mean three edits; a local or variable means one. The door is engraved STATE THE SURFACE and compares the **applied** output `surface` with the real water. A lie is read aloud and refused; a new output counts only after apply. Goal: equal, 7 to 9, and output `surface` equal to the real height.
 
-**Hidden room** With the player on the centre pontoon, `level = 11` in that basin alone carries it to the dome (surface 13, ledge at y 18). Thole's private note. As built it is an optional puzzle `dome`, so the room counts from the applied water, or from simply being up there; the culverts close meanwhile and open again when the levels are made equal.
+**Hidden room** With the player on the centre pontoon, `level = 11` in that basin alone carries it to the dome (surface 13, ledge at y 18). Thole's private note. As built it is an optional puzzle `dome` that counts, and sounds, only when the player is up there (as do the loft, the attic and the alcove); the culverts close meanwhile and open again when the levels are made equal.
 
 **Order of the story** Nine in brass, fourteen in pencil: `ch3.companion.nine` at the settings wall; `weir_crest` is in `variables.tf`, unused, with its pencil comment.
 
@@ -809,7 +809,7 @@ terraform {
   backend "s3" {
     bucket       = "archive"
     key          = "reach/terraform.tfstate"
-    region       = "farrow"
+    region       = "eu-west-1"
     use_lockfile = true
   }
 }

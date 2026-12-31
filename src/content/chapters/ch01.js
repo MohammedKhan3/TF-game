@@ -120,6 +120,7 @@ const chapter = {
   on: [
     { event: 'slate', once: true, do: [['bark', 'ch1.nib.page']] },
     { event: 'command', once: true, when: g => ran(g, 'terraform init') && g.last.ws === 'outpost', do: [['sfx', 'warm'], ['flag', 'warm'], ['say', 'ch1.companion.init']] },
+    { event: 'command', once: true, when: g => said(g, /SiteOccupied/), do: [['bark', 'ch1.nib.occupied']] },
     { event: 'command', once: true, when: g => said(g, /lock file|Missing required provider/), do: [['bark', 'ch1.nib.makers']] },
     { event: 'command', once: true, when: g => g.last.ws === 'next' && !g.last.ok, do: [['mood', 'worried'], ['bark', 'ch1.nib.next']] },
     // What is short decides the line: oil at the big lamp, timber at a bridge.
@@ -138,7 +139,7 @@ const chapter = {
     lamp: { zone: 'tower', bypass: [82, 9, 4, 3], solved: [['quest', null], ['mood', 'happy'], ['say', 'ch1.nib.moss'], ['beat', 2.2], ['quest', 'Climb.']] },
     ridge: { zone: 'ridge', bypass: [107, 9, 3, 4], solved: [['quest', null], ['mood', 'wonder'], ['say', 'ch1.nib.two'], ['beat', 2.2], ['quest', 'To the overlook.']] },
     beacon: { zone: 'overlook', here: [115.5, 9, 14, 4], solved: [['quest', null], ['mood', 'wonder'], ['frame', [117, 1, 15, 12], 1.6], ['sfx', 'lamp'], ['shake', 0.12], ['say', 'ch1.nib.one'], ['beat', 3], ['quest', 'Sit down a minute.']] },
-    loft: { zone: 'loft', bypass: [61.5, 15, 5, 5], room: 'loft', solved: [['sfx', 'secret']] },
+    loft: { zone: 'loft', here: [61.5, 15, 5, 5], bypass: [61.5, 15, 5, 5], room: 'loft', solved: [['sfx', 'secret']] },
   },
   hints: [
     { id: 'wake', when: g => !has(g, 'coat', 'slate'), tiers: ["Cold out. You'd want something to wear, and something to read.", "The slate's on its dock. The coat's on its hook, by the door."] },
@@ -192,6 +193,7 @@ const chapter = {
     'ch1.nib.mugs': [nib('Two mugs. One of them has grown a coat.', 'wonder'), nib("The other one's never been used. It's very clean, mind.", 'worried')],
     'ch1.nib.log': [nib("That's the last page. She never left a page half full. Look at it.", 'sad')],
     'ch1.nib.window': [nib("Careful with it. It's used to that window. Faced east every night for years.", 'worried')],
+    'ch1.nib.occupied': [nib("It's still standing. The book has only forgotten it.", 'alert'), nib('*import* writes it back in. Or have the slate restore the place.', 'calm')],
     'ch1.nib.loft_ok': [nib('You built it too long on purpose.', 'wonder'), nib("I'd like you to know I noticed, and I approve.", 'happy')],
     'ch1.nib.ridge_fail': [nib("Close. It's a fussy reader. So was she, about everything but signs.", 'calm')],
     'ch1.nib.beacon_fail': [nib("Ten measures of oil, all told. The way-tower's had most of it.", 'worried')],

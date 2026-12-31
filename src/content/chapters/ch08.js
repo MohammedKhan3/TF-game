@@ -342,6 +342,10 @@ built.triggers.push(
 )
 built.oneWays = [...(built.oneWays ?? []), { x: 52.7, y: 70.5, w: 1.6, surface: 'metal' }] // a step off the south deck, so that the first hook is a jump and not a dare
 built.moss = built.moss.map(([x, y, w, ...o]) => [x - 0.4, y, w + 0.8, ...o]) // kind feet: nobody should have to climb this twice, tonight of all nights
+// Thole gives way to a town that has been looked at, not to a page that only could look: otherwise `init -upgrade` alone would
+// set the scene going, and it would shut the slate on somebody who is still typing the plan.
+const found = chapters.ch08.puzzles.find(p => p.id === 'ask').goal
+Object.assign(built.puzzles.find(p => p.id === 'ask'), { goal: c => c.last?.ws === 'core' && !!c.last.plan && found(c.session) })
 built.puzzles.push({ id: 'page', optional: true, room: 'page', goal: c => !!c.flags['spot:page'], do: [{ sound: 'secret' }] })
 
 built.theme.orb = null // the only light out there is the one behind the fog

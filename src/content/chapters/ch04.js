@@ -131,7 +131,7 @@ const chapter = {
   puzzles: {
     row: { zone: 'line', bypass: [79.2, 17, 4.4, 3.4], solved: [['quest', null], moved, rowOk, ['beat', 2.4], ['hush'], list, ride([12.1, 12.6], [92.6, 12.6], [92.6, 26]), ['quest', 'Along the line, to the hall.']] },
     names: { zone: 'hall', bypass: [98, 8, 5, 3.4], solved: [['quest', null], stand(92.6, 26), ['say', 'ch4.rusk.names_ok'], ['beat', 2.4], ride([92.6, 9.8], [100.2, 9.8], [100.2, 11]), ['quest', 'Up, shelf by shelf.']] },
-    attic: { zone: 'attic', bypass: [103.4, 2, 6, 3.4], room: 'attic', solved: [['sfx', 'secret'], ['bark', 'ch4.nib.attic']] },
+    attic: { zone: 'attic', here: [103, 0, 7, 5.3], bypass: [103.4, 2, 6, 3.4], room: 'attic', solved: [['sfx', 'secret'], ['bark', 'ch4.nib.attic']] },
     // It is lit; he takes it down; nobody asked him. STORY_BIBLE.md 9.4.
     order: { zone: 'gallery', here: [96, 1, 30, 10.6], solved: [
       ['quest', null], ['mood', 'wonder'], ['beat', 1.6], close, (c, g) => { if (!c.solved.has('names')) g.director.bypass('names') }, stand(100.2, 11), ['say', 'ch4.rusk.hook'], ride([104.6, 9.9], [106.9, 13.4], [107.3, 18.7]), ['frame', [98, 6.5, 18, 13.5], 2.6], tee, ['frame', [104, 12.6, 9, 7.6], 1.6], ['say', 'ch4.rusk.tee'], ['frame', [101, 8, 14, 11.5], 2],

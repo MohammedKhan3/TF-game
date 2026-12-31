@@ -199,12 +199,21 @@ em { font-style: italic; color: #fff }
 .report .notes h2 { margin-bottom: .3em; font-size: 1.9em } .report .panel-in.notes { padding-block: 1.3em 1.2em }
 #ui > .slate { isolation: isolate } /* its own buttons never rise above a panel */
 
+/* Very large text: the slate's tools get a row of their own above the panes, and the slate stands taller so the page keeps its lines. */
+@media (min-width: 761px) and (min-height: 461px) {
+  .bigtext #ui > .slate { height: 68% } .bigtext .slate-in { top: calc(18px + 2.4em) } .bigtext .tools { top: 18px } .bigtext .sim p { top: 2.4em }
+  .bigtext .planbar.low { bottom: calc(68% + 14 * var(--u)) }
+}
+
 /* Low screens: the menu keeps clear of the title; a plan folds the slate down to its prompt */
 @media (max-height: 460px) {
   .title { bottom: 10px; left: 40px; gap: 0 } .t-item { font-size: 19px; padding-block: 0; line-height: 1.5; min-height: 0 } .t-note { display: none }
   #ui > .slate.peek { height: 112px } .slate.peek .term-out, .slate.peek .term-line { display: none } .slate.peek .chips { flex-wrap: nowrap; padding-top: .3em } .slate.peek .slate-in { inset: 54px 8px 4px }
   .planbar.low { bottom: calc(76% + 6px) } #ui:has(> .slate.peek) > .planbar { top: 8px !important; bottom: auto !important; left: auto !important; right: 8px }
-  #ui > .bark.docked { max-width: 64vw } #ui:has(> .slate.peek) > .bark.docked { max-width: 44vw }
+  /* With the slate up the world is a strip: the quest steps aside and a remark is a thin band along its top, clear of what is being built. */
+  #ui:has(> .slate.up) > .hud .quest { display: none }
+  #ui > .bark.docked { left: 8px; top: 6px; max-width: calc(100% - 16px); font-size: max(11px, .8em); line-height: 1.25; padding: .25em .7em .3em } .bark.docked b, .bark.docked i { display: inline; margin-right: .5em }
+  #ui:has(> .slate.peek) > .bark.docked { max-width: calc(100% - 270px) }
 }
 
 @media (max-width: 480px) { .tabbar { flex-wrap: wrap; height: auto } .tabs, .dirs { flex-wrap: wrap; overflow: visible } }

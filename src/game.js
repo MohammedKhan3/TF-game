@@ -113,10 +113,12 @@ export class Game {
     const c = document.documentElement
     c.style.setProperty('--text', String(s.textSize))
     c.classList.toggle('plainfont', s.readableFont)
+    c.classList.toggle('bigtext', s.textSize >= 1.4)
     c.classList.toggle('contrast', s.highContrast)
     c.classList.toggle('still', s.reducedMotion)
     this.input.toggles = { down: s.toggleCrouch, jump: s.toggleSail, look: s.toggleLook }
     this.input.bind(s.keys)
+    this.world?.setFlat(s.highContrast)
     if (this.world) { this.world.pace = s.unhurried ? 0.5 : 1; this.world.camera.shake = s.shake && !s.reducedMotion ? 1 : 0; this.world.player.assist = s.assistJump }
     if (!boot) saveSettings(s)
   }
@@ -335,7 +337,7 @@ export class Game {
   /** The part of the world that sites belong to: their own bounds with room for labels, and the view of the post that looks at them. */
   sitesFrame(sockets) {
     if (!sockets.length) return null
-    if (this.ui.slate.el.classList.contains('peek')) return { ...union(sockets.map(s => { const b = s.bounds(); return { x: b.x - 6, y: b.y - 60, w: b.w + 12, h: b.h + 80 } })), maxZoom: 2 }
+    if (this.ui.slate.el.classList.contains('peek')) return { ...union(sockets.map(s => { const b = s.bounds(); return { x: b.x - 6, y: b.y - 110, w: b.w + 12, h: b.h + 130 } })), maxZoom: 2 } // head room for a remark
     const posts = this.world.entities.filter(e => e.type === 'terminal' && e.frame).map(e => ({ x: e.frame[0] * TILE, y: e.frame[1] * TILE, w: e.frame[2] * TILE, h: e.frame[3] * TILE }))
     return union(sockets.flatMap(s => {
       const b = s.bounds()
@@ -537,6 +539,10 @@ export class Game {
     const fallback = () => { const f = this.slateFrom?.frame ?? nearest() ?? this.wsInfo().frame; if (f) return { x: f[0] * TILE, y: f[1] * TILE, w: f[2] * TILE, h: f[3] * TILE }; return { x: P.cx - 260, y: P.feet - 170, w: 520, h: 210, maxZoom: 1.1 } }
     cam.frame = this.cameraFrame ?? (this.mode === 'title' ? { x: 24.4 * TILE, y: 6.1 * TILE, w: 25 * TILE, h: 13 * TILE, minZoom: 0.2, maxZoom: 2 } : open ? this.planFocus ?? fallback() : this.zoneFrame())
     cam.rest = this.world.zoneZoom()
+    // With the pad under the thumbs the camera may look past the ends of a level, so that nobody walks in under the buttons.
+    const room = this.mode === 'play' && !open && this.touchOn ? 190 / this.view.scale / cam.zoom : 0
+    const size = this.world.size
+    cam.bounds = room ? { x: -room, y: 0, w: size.w + room * 2, h: size.h } : this.world.bounds
     cam.update(dt, P)
   }
   zoneFrame() { const z = this.world.entities.find(e => e.type === 'zone' && e.on && e.camera); return z ? { x: z.camera[0] * TILE, y: z.camera[1] * TILE, w: z.camera[2] * TILE, h: z.camera[3] * TILE, minZoom: 0.6, maxZoom: 1.3 } : null }

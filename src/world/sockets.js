@@ -216,7 +216,7 @@ export class Socket {
   bounds() { const list = [this.real, this.ghost?.before, this.ghost?.after].map(b => b?.geo.focus ?? b?.geo.box).filter(Boolean); return list.length ? union(list) : { x: this.def.x - 60, y: this.def.y - 90, w: 120, h: 120 } }
 
   // --- hologram: drawn after the darkness so that it glows
-  drawGhost(g, th, t, labels, motion = true, faint = 1) {
+  drawGhost(g, th, t, labels, motion = true, faint = 1, group = null) {
     const G = this.ghost
     if (!G) return
     const inK = motion ? smooth(G.t / 0.7) : 1
@@ -227,9 +227,9 @@ export class Socket {
     if (kind === 'update') { put(G.before, HOLO.update, { fill: 0.1, outline: 0.5, dash: true }); put(G.after, HOLO.update, { glyph: GLYPH.update }) }
     if (kind === 'replace') { const p = motion ? (t * 0.45) % 1 : 0.6; put(G.before, HOLO.delete, { alpha: p < 0.5 ? 1 : 0.18, hatch: true, glyph: GLYPH.delete }); if (G.after) put(G.after, HOLO.create, { alpha: p < 0.5 ? 0.18 : 1, glyph: GLYPH.replace }) }
     if (kind === 'read') readRing(g, this.def.x, this.def.y - 40, t, motion)
-    this.label(g, G, labels, inK * faint)
+    this.label(g, G, labels, inK * faint, group)
   }
-  label(g, G, labels, k) {
+  label(g, G, labels, k, group) {
     const b = G.after ?? G.before
     const at = b?.geo.label ?? { x: this.def.x, y: this.def.y - 100 }
     const c = HOLO[G.kind]
@@ -245,7 +245,8 @@ export class Socket {
     }
     // Where many ghosts stand close together a level may ask for the key alone, under the lamp itself (`brief: true`) or to its left or right (-1, 1).
     const brief = this.def.brief && b?.geo.ring && G.address?.match(/\[.+\]$/)?.[0]
-    const text = brief ? [`${GLYPH[G.kind]} ${brief}`] : [`${GLYPH[G.kind]} ${G.address ?? this.type}`, ...rows.slice(0, 2)]
+    const keys = group && `${group.keys.slice(0, 3).join(', ')}${group.keys.length > 3 ? ` +${group.keys.length - 3}` : ''}`
+    const text = brief ? [`${GLYPH[G.kind]} ${brief}`] : group ? [`${GLYPH[G.kind]} ${G.address.replace(/\[[^\]]*\]/g, '')} \u00d7${group.keys.length}`, keys] : [`${GLYPH[G.kind]} ${G.address ?? this.type}`, ...rows.slice(0, 2)]
     const ring = b?.geo.ring
     const side = Math.sign(+this.def.brief || 0) * (this.def.brief !== true)
     const beside = ring && !brief && this.def.mount !== 'great'
@@ -258,7 +259,7 @@ export class Socket {
       const off = ring.r + w / 2 + 12 * u
       return [ring.x + off + w / 2 > x + W && ring.x - off - w / 2 > x ? ring.x - off : ring.x + off, ring.y + h / 2]
     }
-    labels.add(g, { id: this.id, at: ring ? [ring.x, ring.y] : [at.x, at.y + 12], rows: text, color: c, want, k, stem: !beside && !brief })
+    if (!group || group.lead) labels.add(g, { id: this.id, at: ring ? [ring.x, ring.y] : [at.x, at.y + 12], rows: text, color: c, want, k, stem: !beside && !brief })
     // A ruler, one mark per tile, where length matters.
     const tk = b?.geo.ticks
     if (tk && G.kind !== 'delete') {

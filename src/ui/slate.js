@@ -2,22 +2,12 @@
 import { fmt, highlight, splitLine } from '../tf/index.js'
 import { clamp, makeCanvas, rng } from '../engine/util.js'
 import { clear, focusables, h, icon } from './dom.js'
+import { kindOf, place } from './place.js'
 
 const LOCK = '.terraform.lock.hcl'
 const CHIPS = ['init', 'validate', 'plan', 'apply', 'fmt', 'state list', 'output', 'destroy']
 const SUBCOMMANDS = ['init', 'validate', 'plan', 'apply', 'destroy', 'fmt', 'output', 'show', 'state list', 'state show', 'state mv', 'state rm', 'import', 'force-unlock', 'providers', 'console', 'version', 'graph']
 const FLAGS = { init: ['-upgrade', '-reconfigure', '-migrate-state'], plan: ['-out=', '-var', '-target=', '-destroy', '-refresh-only', '-replace='], apply: ['-auto-approve', '-var', '-target=', '-refresh-only', '-replace='], destroy: ['-auto-approve', '-target='], output: ['-json', '-raw'], fmt: ['-check', '-recursive'] }
-
-/** How many braces are open in front of every character. Strings, templates and comments do not count. */
-export function braces(text) {
-  const depth = new Uint16Array(text.length + 1)
-  let n = 0
-  let at = 0
-  const walk = toks => { for (const t of toks) { const code = !/string|comment|escape|interp|error/.test(t.cls); for (const c of t.text) { depth[at++] = n; if (code) { if (c === '{') n++; else if (c === '}') n = Math.max(0, n - 1) } } } }
-  try { walk(highlight(text)) } catch { walk([{ text, cls: 'plain' }]) }
-  depth[text.length] = n
-  return { depth, open: n }
-}
 
 export class Slate {
   constructor(root, game) {
@@ -83,6 +73,8 @@ export class Slate {
     this.el.hidden = false
     this.refresh()
     this.paintBack()
+    // A half-typed line from before is kept, but picked out: the next command replaces it instead of growing on to it.
+    this.inp.setSelectionRange(0, this.inp.value.length)
     requestAnimationFrame(() => this.el.classList.add('up'))
     if (!this.greeted) { this.greeted = true; this.print([{ text: 'Buttons below, or type. "help" lists what the slate knows.', cls: 'dim' }]) }
     if (!this.scroll.seen) { this.scroll.seen = true; this.aim() }
@@ -228,19 +220,15 @@ export class Slate {
     clear(this.tray).append(h('span.tray-l', {}, 'fragments'), ...list.map(f => h(`button.frag${f.fresh ? '.fresh' : ''}`, { title: `${f.code.trim()}\n\nPut it on the page`, onclick: () => { f.fresh = false; this.insertFragment(f); this.paintTray() } }, icon('slate'), f.title)))
   }
   /**
-   * One press never breaks a page. A whole block goes on lines of its own, outside every other block, just below the caret; a loose
-   * argument goes on its own line inside the block that holds the caret. A block that is already there is shown instead of doubled.
+   * One press never breaks a page. A whole block goes on lines of its own, outside every other block; a loose piece goes to the
+   * place where it can stand (see place.js). Something that is already there is shown instead of doubled.
    */
   insertFragment(f) {
     if (this.area.readOnly) { this.say('This page is read only. Pick another one.'); return }
-    const a = this.area
-    const v = a.value
     const code = f.code.replace(/^\n+|\s+$/g, '')
-    const map = braces(v)
-    const top = /^\s*(resource|data|variable|output|locals|module|terraform|provider|import|moved|removed|check)\b/.test(code)
-    if (top) {
-      const head = /^\s*(\w+)((?:\s+"[^"]*")+)\s*\{/.exec(code)
-      if (head) {
+    const kind = kindOf(code)
+    if (kind === 'block') {
+      for (const head of code.matchAll(/^\s*(resource|data|variable|output|module)((?:\s+"[^"]+")+)\s*\{/gm)) {
         const twin = new RegExp(`^\\s*${head[1]}\\s+${[...head[2].matchAll(/"[^"]*"/g)].map(m => m[0]).join('\\s+')}\\s*\\{`)
         for (const [name, text] of Object.entries(this.ws.files)) {
           if (name.includes('/') || !name.endsWith('.tf')) continue
@@ -248,30 +236,19 @@ export class Slate {
           if (n >= 0) { this.goto(name, n + 1); this.say(`It is on the page already: ${name} line ${n + 1}.`); return }
         }
       }
-      // The first line end at or after the caret that is outside every block; else the end of the page.
-      let p = a.selectionStart
-      while (p < v.length && !(v[p] === '\n' && map.depth[p] === 0)) p++
-      const before = v.slice(0, p)
-      const after = v.slice(p).replace(/^\n+/, '')
-      const lead = before.trim() ? (before.endsWith('\n') ? '\n' : '\n\n') : ''
-      a.setSelectionRange(p, v.length - after.length)
-      this.insert(`${lead}${code}\n${after ? '\n' : ''}`)
-      this.land(before.length + lead.length, code)
-    } else {
-      const p = a.selectionStart
-      if (!map.depth[p]) { this.say('This piece goes inside a block. Put the cursor between its braces first.'); return }
-      // Behind the line of the caret, or in front of a line that closes the block.
-      let e = v.indexOf('\n', p)
-      if (e < 0) e = v.length
-      const from = v.lastIndexOf('\n', p - 1) + 1
-      const closing = /^\s*\}/.test(v.slice(from, e))
-      const at = closing || !map.depth[e] ? from - 1 : e
-      const pad = '  '.repeat(Math.max(1, map.depth[Math.max(0, at)] ?? 1))
-      a.setSelectionRange(at, at)
-      const text = code.split('\n').map(l => pad + l.trimStart()).join('\n')
-      this.insert(`\n${text}`)
-      this.land(at + 1, text)
     }
+    // Blocks and makers are not values: they go on a .tf page, whichever tab is open.
+    if (!this.file.endsWith('.tf') && kind !== 'value' && this.ws.files['main.tf'] !== undefined) this.select('main.tf')
+    const a = this.area
+    const opts = { vars: this.file.endsWith('.tfvars') }
+    let edit = place(a.value, a.selectionStart, code, opts)
+    if (edit.elsewhere && this.file !== 'main.tf' && this.ws.files['main.tf'] !== undefined) { this.select('main.tf'); edit = place(a.value, a.selectionStart, code, opts) }
+    // No page says who makes things yet: the entry brings its own two braces.
+    if (edit.elsewhere) edit = place(a.value, 0, `terraform {\n  required_providers {\n    ${code.trim().split('\n').join('\n    ')}\n  }\n}`, opts)
+    if (edit.say) { if (edit.show !== undefined) this.goto(this.file, a.value.slice(0, edit.show).split('\n').length); this.say(edit.say); return }
+    a.setSelectionRange(edit.from, edit.to)
+    this.insert(edit.text)
+    this.land(...edit.land)
     this.game.audio.play('interact')
   }
   /** Shows what was put on the page, caret on its last argument. */

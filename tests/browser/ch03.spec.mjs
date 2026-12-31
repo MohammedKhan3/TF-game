@@ -148,11 +148,12 @@ export default test => {
     await page.keyboard.press('Control+End'); await page.keyboard.type('\nresource "reach_cistern" "centre" {\nsite = "centre-cistern"\nlevel = 11\n}\n')
     await k.swap(); await type('terraform init'); await type('terraform apply -auto-approve -var cistern_level=6'); await step(3000)
     await k.close(); await k.settle()
-    assert.ok((await state()).solved.includes('dome'))
+    assert.ok(!(await state()).solved.includes('dome'), 'not found from below')
     // On the pontoon, then up to the ledge
     await page.keyboard.down('Space'); await step(1500); await page.keyboard.up('Space'); await step(900)
     for (let i = 0; i < 5 && (await k.pos()).y > 18.3; i++) { await k.walk(33, 0.3); await page.keyboard.down('Space'); await step(520); await page.keyboard.up('Space'); await step(700) }
     assert.ok(Math.abs((await k.pos()).y - 18) < 0.1, JSON.stringify(await k.pos()))
+    await step(300); assert.ok((await state()).solved.includes('dome'), 'found by being there')
     await k.walk(34.5); await k.settle(); await k.use(); await k.read(); await k.settle()
     await shot('ch03-20-dome')
     assert.ok((await state()).lore.includes('lore.ch3.note'))
