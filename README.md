@@ -26,11 +26,11 @@ The game saves by itself at checkpoints and after every command, in this browser
 | Use, talk, next line | E or Enter | button, right |
 | Slate (editor and terminal) | T | icon, top right |
 | Look and measure | hold Q | eye |
-| Hint | H | tap Nib, the lantern |
+| Hint | H | light bulb, top right |
 | Journal, inventory | J, I | icons |
-| Pause, mute | Esc, M | menu |
+| Pause, mute | Esc, M | pause icon; sound in the settings |
 
-In the slate, Ctrl+Enter switches between page and terminal, and Escape closes it. Type `terraform plan` to see a hologram of what would change, `terraform apply` and `yes` to make it so. Keys can be changed in the options, next to text size, contrast, reduced motion, captions and an unhurried mode.
+In the slate, Ctrl+Enter switches between page and terminal, and Escape closes it. Type `terraform plan` to see a hologram of what would change, `terraform apply` and `yes` to make it so. Keys can be changed in the settings, next to text size, contrast, reduced motion, captions and an unhurried mode.
 
 ## This is a simulation
 Everything called Terraform here runs inside the page: a parser, evaluator, graph and planner written for the game, covering a subset of the language and the CLI. It never contacts a provider, a registry or a cloud, and it cannot create or delete anything real. The `reach_*` resources exist only in the game. Wording and behaviour follow Terraform CLI 1.x; known differences are listed in [TERRAFORM_CURRICULUM.md](TERRAFORM_CURRICULUM.md) and, for players, in the journal.

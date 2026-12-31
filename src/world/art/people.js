@@ -20,6 +20,7 @@ export const PEOPLE = {
 /** Figure about 1.1 player heights tall, feet at (x, y). o: {face, t, talk (0..1), pose} */
 export function drawPerson(g, who, x, y, o = {}) {
   const P = PEOPLE[who]
+  if (!P) return // a voice without a body, such as a speaking tube: the prop on the wall is drawn by the level
   const t = o.t ?? 0
   const f = o.face ?? 1
   const br = Math.sin(t * 1.7) * 0.6

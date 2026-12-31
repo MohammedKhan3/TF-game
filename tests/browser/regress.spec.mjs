@@ -118,7 +118,7 @@ export default test => {
     await at(t, 76, 26); const k = hands(t)
     await k.openSlate(); await setPage(t, LAMP(6)); await k.swap(); await t.type('terraform init'); await t.type('terraform apply -auto-approve'); await t.until(s => s.solved.includes('lamp')); await k.close(); await k.settle()
     const y = await t.page.evaluate(() => { const p = window.__game.game.world.player; p.place(77.72 * 32, 23 * 32 + 14); p.vy = 30; return p.feet })
-    await t.page.keyboard.down('ArrowRight'); await t.step(500); await t.page.keyboard.up('ArrowRight')
+    await t.page.keyboard.down('ArrowRight'); await t.step(150); await t.page.keyboard.up('ArrowRight'); await t.step(400) // the ledge is short: half a second of running leaves it at the far end
     const p = (await t.state()).player; t.assert.ok(p.grounded && p.y === 23 * 32, `from ${y} to ${JSON.stringify(p)}`)
   })
   test('m6: ash stays out of the closed room', async t => {

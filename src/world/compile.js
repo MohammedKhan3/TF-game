@@ -31,7 +31,7 @@ export function compile(ch, L) {
 
   // --- scripts
   const ACT = {
-    say: id => ({ say: need(says, id, 'dialogue') }), bark: id => ({ bark: need(says, id, 'dialogue') }), keys: k => ({ keys: k }), card: () => ({ card: true }), nib: o => ({ nib: o }), shake: n => ({ shake: n }), cinematic: id => ({ cinematic: id }), achievement: id => ({ achievement: id }), checkpoint: id => ({ checkpoint: spot(id) }), lore: id => ({ lore: need(ch.lore ?? {}, id, 'lore') }), flag: (f, value = true) => ({ flag: f, value }), quest: t => ({ quest: t || null }),
+    say: id => ({ say: need(says, id, 'dialogue') }), bark: (id, o) => ({ bark: need(says, id, 'dialogue'), ...o }), keys: k => ({ keys: k }), card: () => ({ card: true }), nib: o => ({ nib: o }), shake: n => ({ shake: n }), cinematic: id => ({ cinematic: id }), achievement: id => ({ achievement: id }), checkpoint: id => ({ checkpoint: spot(id) }), lore: id => ({ lore: need(ch.lore ?? {}, id, 'lore') }), flag: (f, value = true) => ({ flag: f, value }), quest: t => ({ quest: t || null }),
     give: id => (id.startsWith('fragment.') ? { give: fragment(id) } : { flag: `item:${need(ch.items ?? {}, id, 'item')}` }),
     event: id => ({ event: need(def.events ?? {}, id, 'event') }), sfx: n => ({ sound: n }), mood: m => ({ nib: { mood: m } }), look: id => ({ nib: { look: spot(id) } }),
     frame: (r, s = 2) => ({ camera: rect(r), time: s }), wait: s => ({ wait: s, blocks: true }), beat: s => ({ beat: s }), pose: p => ({ pose: p }), sit: (x, face) => ({ sit: x, face }), page: w => ({ slate: need(def.workspaces, w, 'page') }), end: () => ({ complete: true }),

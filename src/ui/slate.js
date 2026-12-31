@@ -398,7 +398,7 @@ export class Slate {
       this.hi = clamp(this.hi + (e.key === 'ArrowUp' ? -1 : 1), 0, this.history.length)
       i.value = this.history[this.hi] ?? ''
       this.suggest()
-      requestAnimationFrame(() => i.setSelectionRange(i.value.length, i.value.length))
+      i.setSelectionRange(i.value.length, i.value.length) // now, not a frame later: the next key may already select
     } else if (e.key === 'Tab' && !e.shiftKey && i.value) { e.preventDefault(); if (this.hint) { i.value = this.hint; this.suggest() } } else if (e.key === 'ArrowRight' && this.hint && i.selectionStart === i.value.length) { e.preventDefault(); i.value = this.hint; this.suggest() } else if (e.key === 'c' && e.ctrlKey && !String(getSelection())) { e.preventDefault(); this.print([{ text: `${this.ps1.textContent} ${i.value}^C`, cls: 'cmd' }], true); i.value = ''; this.rest = []; if (this.awaiting) { this.ws.abandon(); this.prompt(null); this.game.afterCancel() } this.suggest() } else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); clear(this.out) } else if (e.key === 'Tab') { e.preventDefault(); const f = focusables(this.el); f[(f.indexOf(i) + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus() }
   }
   formatFile() { this.area.value = fmt(this.area.value); this.store(); this.paint() }

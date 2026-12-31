@@ -196,7 +196,7 @@ em { font-style: italic; color: #fff }
 .diffs { display: grid; grid-template-columns: 1fr 1fr; gap: .9em 1.8em; margin: .8em 0 0 } .diffs dt { font-weight: 600; color: var(--amber) } .diffs dd { margin: .15em 0 0; line-height: 1.45 }
 .sim p .btn { display: block; margin-top: .7em } .btn.more { margin-top: 1.2em }
 @media (max-width: 640px) { .diffs { grid-template-columns: 1fr } }
-.report .notes h2 { margin-bottom: .5em }
+.report .notes h2 { margin-bottom: .3em; font-size: 1.9em } .report .panel-in.notes { padding-block: 1.3em 1.2em }
 #ui > .slate { isolation: isolate } /* its own buttons never rise above a panel */
 
 /* Low screens: the menu keeps clear of the title; a plan folds the slate down to its prompt */

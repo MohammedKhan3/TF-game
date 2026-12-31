@@ -1306,8 +1306,9 @@ No health, score, timer or minimap.
 | Interact, next line | E, Enter | right, above jump |
 | Slate | T | top right |
 | Look and measure | Q | eye button, hold |
-| Hint | H | tap Nib |
-| Inventory, journal, pause, mute | I, J, Esc, M | menu |
+| Hint | H | light bulb, top right |
+| Inventory, journal, pause | I, J, Esc | icons, top right |
+| Mute | M | "Mute everything" in the settings |
 
 The slate on touch: editor takes the full width, a key row above the keyboard offers `{ } [ ] " = . _` and Tab, arrows by dragging on the space between the lines. Portrait: the world takes the upper 40 %, the slate the rest.
 

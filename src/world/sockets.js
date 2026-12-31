@@ -213,7 +213,7 @@ export class Socket {
     void world
   }
   /** Bounds of everything this socket currently shows or promises. */
-  bounds() { const list = [this.real?.geo.box, this.ghost?.before?.geo.box, this.ghost?.after?.geo.box].filter(Boolean); return list.length ? union(list) : { x: this.def.x - 60, y: this.def.y - 90, w: 120, h: 120 } }
+  bounds() { const list = [this.real, this.ghost?.before, this.ghost?.after].map(b => b?.geo.focus ?? b?.geo.box).filter(Boolean); return list.length ? union(list) : { x: this.def.x - 60, y: this.def.y - 90, w: 120, h: 120 } }
 
   // --- hologram: drawn after the darkness so that it glows
   drawGhost(g, th, t, labels, motion = true, faint = 1) {

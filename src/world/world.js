@@ -454,7 +454,7 @@ export class World {
     g.translate(-cam.x, -cam.y)
     this.labels.begin(cam, ui.scale)
     const faint = this.stale ? 0.4 : 1
-    for (const s of this.sockets) if (s.ghost && near(s.bounds(), 200)) { g.globalAlpha = faint; s.drawGhost(g, th, t, this.labels, !ui.reduced, faint); g.globalAlpha = 1 }
+    for (const s of this.sockets) if (s.ghost && near(s.bounds(), this.reading ? -30 : 200)) { /* while a plan is read aloud, only what is in the picture is labelled */ g.globalAlpha = faint; s.drawGhost(g, th, t, this.labels, !ui.reduced, faint); g.globalAlpha = 1 }
     for (const d of this.liveDecor) if (PROPS[d.type].glint && d.shown !== false && near(this.propBox(d), 60)) { g.save(); PROPS[d.type].glint(g, d, th, t, this); g.restore() }
     for (const s of this.sockets) if (s.ghost && s.type === 'reach_lamp') this.drawReach(g, s, cam.zoom, this.labels)
     for (const r of this.reads) readRing(g, r.at?.x ?? this.nib.x, r.at?.y ?? this.nib.y, r.t, !ui.reduced)

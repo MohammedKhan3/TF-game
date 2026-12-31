@@ -96,6 +96,8 @@ defineStructure('reach_tower', {
     // Slits of window, one above the other, and the ladder's shadow between them
     for (let y = top + 62; y < e.y - 70; y += 96) for (const d of [-0.31, 0.31]) { const c = e.x + d * w + (d < 0 ? 0 : 6); arch(g, c - 9, y + 40, 18, 44); g.fillStyle = e.core ? linear(g, 0, y, 0, y + 40, ['#ffb95a', '#ffe2a0']) : linear(g, 0, y, 0, y + 40, ['#3b5064', '#7b93a4']); g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 2.4; g.stroke() }
     g.fillStyle = alpha('#4c5c6b', 0.13); g.fillRect(e.x - 4, top, 46, H)
+    g.fillStyle = '#5f7080'; for (let y = top + 22; y < e.y - 12; y += 15) g.fillRect(e.x + 3, y, 26, 3); g.fillStyle = 'rgba(255,255,255,.7)'; for (let y = top + 22; y < e.y - 12; y += 15) g.fillRect(e.x + 3, y - 1, 26, 1)
+    for (const d of [2, 27]) { g.fillStyle = linear(g, e.x + d, 0, e.x + d + 4, 0, ['#93a3b0', '#3f4f5e']); g.fillRect(e.x + d, top + 6, 4, H - 18) }
     if (s.cracked) { // always from the same stone: the crack is in the drawing
       const c = rng('crack'); g.lineJoin = 'round'
       for (const [col, lw, o] of [['#ffffff', 5, 1.6], ['#53616e', 3, 0]]) { const q = rng('crack'); let cx = x + w * 0.2; g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.moveTo(cx + o, top + 8); for (let i = 0, y = top + 8; i < 11 && y < e.y - 6; i++) { cx += q.range(-15, 21); y += 19; g.lineTo(cx + o, y) } g.stroke() }

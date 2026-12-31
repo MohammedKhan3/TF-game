@@ -243,7 +243,7 @@ built.entities = built.entities.map(e => (e.id === 'thole' ? { ...e, type: 'gues
   WINGS.map(w => ({ id: `bust-${w.id}`, type: 'inspect', x: w.x - 1.4, y: w.y - 6, label: 'Look', do: [w.id === 'west' ? { say: 'ch7.nib.bust4' } : (c, g) => { const k = c.flags[`bust:${w.id}`] ?? Math.min(3, n(c) + 1); if (!c.flags[`bust:${w.id}`]) { g.world.setFlag(`bust:${w.id}`, k); g.world.setFlag('ch7.busts', n(c) + 1) } g.director.run([{ say: `ch7.nib.bust${k}` }]) }] })),
   { id: 'clock', type: 'inspect', x: 112.4, y: 27, label: 'Look up at the clock', do: [{ say: 'ch7.nib.clock' }] },
   { id: 'turning', type: 'turning-slate', x: 125, y: 14, from: 'ch7.turn', flag: 'ch7.turned', label: 'Turn it to the window', do: [
-    { quest: null }, { nib: { mood: 'wonder' } }, { wait: 3.4, blocks: true }, { say: 'ch7.companion.minded' }, { wait: 2, blocks: true }, { say: 'ch7.companion.sorry' }, { wait: 0.6, blocks: true }, { sit: 126.6, face: 1 }, { nib: { to: [126.9, 12.9], mood: 'calm' } }, { wait: 1.6, blocks: true }, { say: 'ch7.companion.notyou' }, { wait: 2.4, blocks: true },
+    { quest: null }, { nib: { mood: 'wonder' } }, { wait: 3.4, blocks: true }, { say: 'ch7.companion.minded' }, { wait: 2, blocks: true }, { say: 'ch7.companion.sorry' }, { wait: 0.6, blocks: true }, { sit: 126.6, face: 1 }, { nib: { to: [127.75, 13.1], mood: 'calm' } }, { wait: 1.6, blocks: true }, { say: 'ch7.companion.notyou' }, { wait: 2.4, blocks: true },
     { flag: 'ch7.told' }, { pose: null }, { nib: { to: null, look: null } }, { bark: 'ch7.nib.chair' }, { quest: 'The horn at the end is swinging.' }, (c, g) => g.save(),
   ] },
 )

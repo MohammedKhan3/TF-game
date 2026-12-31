@@ -84,7 +84,7 @@ export const BEHIND = (g, view, w) => { walls(g, view, w) }
 const weir = STRUCTURES.reach_weir
 defineStructure('reach_weir', {
   ...weir,
-  geom(e, s) { const b = weir.geom(e, s); return e.core ? { ...b, solids: [], box: { x: 0, y: b.box.y - 10, w: b.wall.x + b.wall.w + 60, h: b.box.h + 200 }, lights: [{ x: e.x, y: b.wall.y, r: 190, color: '#c9b4ff', power: 0.6 }] } : b },
+  geom(e, s) { const b = weir.geom(e, s); return e.core ? { ...b, solids: [], focus: { x: 0, y: b.box.y - 80, w: b.wall.x + b.wall.w + 60, h: b.box.h - 20 }, box: { x: 0, y: b.box.y - 10, w: b.wall.x + b.wall.w + 60, h: b.box.h + 200 }, lights: [{ x: e.x, y: b.wall.y, r: 190, color: '#c9b4ff', power: 0.6 }] } : b },
   paint(g, e, s, th, geo) {
     if (!e.core) return weir.paint(g, e, s, th, geo)
     const b = geo.wall; const foot = e.y + 190

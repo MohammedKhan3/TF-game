@@ -28,8 +28,8 @@ const cam = (k, time) => { const [x, y, w, h] = VIEW[k]; return { camera: { x, y
 
 // ---------------------------------------------------------------- the question
 const ARRIVE = [['flag', 'ch8.in'], ['wait', 0.5], ['nib', { look: [25, 76] }], ['say', 'ch8.rusk.arrive'], ['nib', { look: null }]]
-const MEET = [['flag', 'ch8.in'], ['flag', 'ch8.met'], ['quest', null], ['frame', [34, 69, 22, 12.4], 1.6], ['say', 'ch8.thole.prompt'], ['say', 'ch8.ottoline.sum'], ['say', 'ch8.thole.wait'], ['bark', 'ch8.nib.ours'], ['quest', 'He is about to say yes.']]
-const BRIEF = [{ flag: 'ch8.in' }, { flag: 'ch8.met' }, { camera: { x: 34, y: 69, w: 22, h: 12.4 }, time: 1.6 }, { say: 'ch8.thole.prompt' }, { say: 'ch8.ottoline.sum' }]
+const MEET = [['flag', 'ch8.in'], ['flag', 'ch8.met'], ['quest', null], then(() => [{ camera: { x: 35, y: 71.6, w: 22, h: 12.4 }, time: 1.6, hold: true }]), ['say', 'ch8.thole.prompt'], ['say', 'ch8.ottoline.sum'], ['say', 'ch8.thole.wait'], (c, g) => { g.cameraFrame = null }, ['bark', 'ch8.nib.ours'], ['quest', 'He is about to say yes.']]
+const BRIEF = [{ flag: 'ch8.in' }, { flag: 'ch8.met' }, { camera: { x: 34, y: 72.4, w: 22, h: 12.4 }, time: 1.6 }, { say: 'ch8.thole.prompt' }, { say: 'ch8.ottoline.sum' }]
 /** Papers from every earlier chapter, laid out beside the empty page. */
 const PAPERS = [['ch01', 'lamp', 'A page about a lamp'], ['ch04', 'each', 'A list of names, and room for more'], ['ch02', 'relay', 'A page about a relay'], ['ch02', 'survey', 'How to ask the ground'], ['ch06', 'depends', 'A strip of cable-tape'], ['ch07', 'call', 'A requisition slip'], ['ch03', 'output', 'What to carve on the door'], ['ch05', 'moved', 'A change-of-address slip'], ['ch08', 'water', 'A page about a wall'], ['ch08', 'spires', 'The drawing, asked by name'], ['ch08', 'import', 'How to write somebody in'], ['ch08', 'town', 'How to ask after a town']]
 function papers(c, g) { for (const [ch, id, title] of PAPERS) if (!g.found.some(f => f.id === id)) { const code = chapters[ch].fragments?.[id]; if (code !== undefined) g.found.push({ id, title, note: undefined, code }) } }
@@ -70,11 +70,11 @@ function review(c, g) {
   const how = foresee(g); if (!how) return
   const d = g.director; const red = reds(g.asked)
   const list = [['ch8.thole.review', 'gate'], ...readers(how, red)]
-  const free = () => { g.holding = null; g.cameraFrame = null }
+  const free = () => { g.holding = null; g.cameraFrame = null; g.world.reading = false }
   const script = { actions: [...list.flatMap(([id, k]) => [(q, h) => h.director.speak(id, { replace: true, keep: true }), cam(k, 1.2 + [].concat(d.lines[id]).reduce((n, l) => n + 1.5 + l.text.length * 0.055, 0))]), free, { flag: 'ch8.read' }, { bark: 'ch8.companion.yes', keep: true }], i: 0, busy: null }
-  d.scripts.push(script)
+  d.scripts.push(script); g.world.reading = true
   // Answering before they have finished only hurries them along: the question waits until everybody has read.
-  g.holding = () => { if (g.director !== d || !d.scripts.includes(script)) { g.holding = null; return } script.busy = null; g.cameraFrame = null }
+  g.holding = () => { if (g.director !== d || !d.scripts.includes(script)) { g.holding = null; g.world.reading = false; return } script.busy = null; g.cameraFrame = null }
 }
 const plainly = then((c, g) => (c.flags['ch8.read'] ? [] : [{ flag: 'ch8.read' }, ...readers(ending(c.session) ?? 'data', false).flatMap(([id, k]) => [{ ...cam(k, 1), hold: true }, { say: id }])]))
 const decide = (c, g) => { g.stats.ending = ending(c.session) ?? g.stats.ending ?? 'data' }
@@ -112,12 +112,12 @@ const chapter = {
     { id: 'heart', type: 'heart', x: 0, y: 0, w: 1, h: 1, path: [[0, 0]] }, { id: 'cables', type: 'trunk-cables', x: 30, y: 62, w: 1, h: 1, path: [[0, 0]] }, { id: 'lake', type: 'great-lake', x: 0, y: 0, w: 1, h: 1, path: [[0, 0]] },
     ...[['6', 'north-spire', 25, 78], ['4', 'east-spire', 37, 76], ['5', 'south-spire', 49, 77]].map(([figure, note, x, y]) => ({ id: `stump-${figure}`, type: 'carving', x, y: y + 1.3, figure, note })),
     { id: 'waver', type: 'waver', x: 5.1, y: 72, w: 1, h: 1 },
-    { id: 'car', type: 'light-car', w: 2.6, path: [[65, 79.8], [65, 54.2], [61.6, 54.2]], speed: 190, when: c => sectors.gate(c.session) },
+    { id: 'car', type: 'light-car', w: 2.6, path: [[65, 80], [65, 54.2], [61.6, 54.2]], speed: 190, wait: 3, when: c => sectors.gate(c.session) },
     // They come in behind the caretaker, and stay.
     { id: 'rusk', type: 'guest', who: 'rusk', x: 24.6, y: 78, from: 'ch8.in', spots: [{ x: 24.6, y: 78, face: 1 }, { when: 'ch8.met', x: 50.4, y: 77, face: -1 }, { when: 'ch8.over', x: 76.6, y: 51, face: 1 }], say: 'ch8.rusk.plain' },
     { id: 'sorrel', type: 'guest', who: 'sorrel', x: 23.2, y: 78, from: 'ch8.in', spots: [{ x: 23.2, y: 78, face: 1 }, { when: 'ch8.met', x: 55.6, y: 80, face: -1 }, { when: 'ch8.over', x: 83.6, y: 51, face: 1 }], say: 'ch8.sorrel.plain' },
     { id: 'ottoline', type: 'guest', who: 'ottoline', x: 26.2, y: 78, from: 'ch8.in', spots: [{ x: 26.2, y: 78, face: 1 }, { when: 'ch8.met', x: 38.9, y: 76, face: 1 }, { when: 'ch8.shown', x: 33, y: 80, face: -1, cut: true }, { when: 'ch8.over', x: 80.4, y: 51, face: -1 }], say: 'ch8.ottoline.plain' },
-    { id: 'idony', type: 'guest', who: 'idony', x: 64.8, y: 51, from: 'ch8.clear', spots: [{ x: 64.8, y: 51, face: -1 }, { when: 'ch8.walked', x: 73.4, y: 51, face: 1 }], say: 'ch8.idony.plain' },
+    { id: 'idony', type: 'guest', who: 'idony', x: 65.2, y: 51, from: 'ch8.clear', spots: [{ x: 65.2, y: 51, face: -1 }, { when: 'ch8.walked', x: 73.4, y: 51, face: 1 }], say: 'ch8.idony.plain' },
     { id: 'tamsin', type: 'guest', who: 'tamsin', x: 77.8, y: 51, from: 'ch8.over', face: -1, say: 'ch8.tamsin.plain' }, { id: 'wenna', type: 'guest', who: 'wenna', x: 79, y: 51, from: 'ch8.over', face: -1, say: 'ch8.wenna.plain' },
     { id: 'joss', type: 'guest', who: 'joss', x: 81.8, y: 51, from: 'ch8.over', face: -1, say: 'ch8.joss.plain' }, { id: 'child', type: 'guest', who: 'child', x: 84.9, y: 51, from: 'ch8.over', face: -1, say: 'ch8.child.plain' },
     { id: 'fog', type: 'fog-bank', x: 0, y: 0, w: 1, h: 1, path: [[0, 0]] },
@@ -138,9 +138,9 @@ const chapter = {
   triggers: [
     { id: 'arrive', rect: [28.6, 60, 1.6, 20.4], when: g => !has(g, 'ch8.in'), do: ARRIVE },
     { id: 'meet', rect: [39.6, 60, 2.2, 20.4], when: g => !has(g, 'ch8.met'), do: MEET },
-    { id: 'three', rect: [57.4, 44, 2, 7.6], when: over, do: [['quest', null], ['cinematic', 'three'], ['flag', 'ch8.clear'], ['nib', { mood: 'wonder' }]] },
-    { id: 'idony', rect: [62.6, 44, 1.6, 7.6], when: over, do: [['flag', 'ch8.clear'], ['nib', { to: [61.4, 49.8], mood: 'worried' }], hold(56, 43.6, 17, 12, 1.4), ['say', 'end.idony.meet'], ['say', 'end.idony.coat'], ['wait', 0.6], ['nib', { to: [63.9, 49.6] }], ['say', 'end.nib.idony'], ['wait', 0.5], ['say', 'end.idony.nib'], ['nib', { mood: 'happy' }], ['say', 'end.nib.minded'], ['say', 'end.idony.minded'], release, ['nib', { to: null }], ['flag', 'ch8.walked'], ['quest', 'There is a whole town here.']] },
-    { id: 'light', rect: [72, 44, 1.6, 7.6], when: g => has(g, 'ch8.walked'), do: [['frame', [70, 39.5, 22, 12.4], 2.4], ['say', 'end.idony.light'], ['say', 'end.idony.sorry']] },
+    { id: 'three', rect: [61.5, 44, 4, 7.6], when: over, do: [['quest', null], ['cinematic', 'three'], ['flag', 'ch8.clear'], ['nib', { mood: 'wonder' }]] },
+    { id: 'idony', rect: [63, 44, 3, 7.6], when: over, do: [['flag', 'ch8.clear'], ['nib', { to: [61.4, 49.8], mood: 'worried' }], hold(56, 43.6, 17, 12, 1.4), ['say', 'end.idony.meet'], ['say', 'end.idony.coat'], ['wait', 0.6], ['nib', { to: [63.9, 49.6] }], ['say', 'end.nib.idony'], ['wait', 0.5], ['say', 'end.idony.nib'], ['nib', { mood: 'happy' }], ['say', 'end.nib.minded'], ['bark', 'end.idony.minded', { keep: true }], ['wait', 1.4], release, ['nib', { to: null }], ['flag', 'ch8.walked'], ['quest', 'There is a whole town here.']] },
+    { id: 'light', rect: [72, 44, 2.6, 7.6], when: g => has(g, 'ch8.walked'), do: [['frame', [70, 39.5, 22, 12.4], 2.4], ['say', 'end.idony.light'], ['say', 'end.idony.sorry']] },
     { id: 'hinge', rect: [75.4, 44, 1.2, 7.6], when: over, do: [['say', 'end.rusk.tamsin'], ['wait', 0.7], ['say', 'end.tamsin.rusk'], ['wait', 0.9], ['say', 'end.rusk.dust']] },
     { id: 'count', rect: [79.4, 44, 1, 7.6], when: over, do: [['say', 'end.ottoline.count']] },
     { id: 'keeper', rect: [82.4, 44, 1, 7.6], when: over, do: [['say', 'end.sorrel.keeper']] },
@@ -150,19 +150,19 @@ const chapter = {
     { event: 'applied', once: false, do: [lights] },
     { event: 'command', once: false, when: g => g.done.has('ring') && calm(g), do: [(c, g) => g.achieve('nothing_to_do')] },
     { event: 'slate', once: true, when: g => has(g, 'ch8.no') && !g.done.has('ring'), do: [['bark', 'ch8.companion.ring_in']] },
-    { event: 'command', once: true, when: g => told(g, /cannot look up/), do: [['bark', 'ch8.companion.ask_fail']] },
-    { event: 'command', once: true, when: g => told(g, /-upgrade/), do: [['bark', 'ch8.companion.upgrade']] },
-    { event: 'command', once: true, when: g => told(g, /LakeAboveCrest/), do: [['bark', 'ch8.ottoline.crest']] },
-    { event: 'command', once: true, when: g => told(g, /SiteOccupied/) && g.last.plan?.actions.some(a => a.type === 'reach_settlement' && a.action === 'create'), do: [['nib', { mood: 'alert' }], ['bark', 'ch8.companion.occupied']] },
-    { event: 'command', once: true, when: g => !!g.last.plan?.actions.some(a => a.type === 'reach_settlement' && a.action === 'update'), do: [['nib', { mood: 'alert' }], ['bark', 'ch8.companion.wrongcount']] },
-    { event: 'applied', once: true, when: g => !g.last.ok, do: [['bark', 'ch8.companion.ring_fail']] },
-    { event: 'command', once: true, when: g => has(g, 'ch8.no') && g.last.ok && !!g.last.plan?.actions.some(a => a.type === 'reach_settlement' && a.after?.id === TOWN), do: [['bark', 'ch8.companion.choice']] },
+    { event: 'command', once: true, when: g => told(g, /cannot look up/), do: [['bark', 'ch8.companion.ask_fail', { keep: true }]] },
+    { event: 'command', once: true, when: g => told(g, /-upgrade/), do: [['bark', 'ch8.companion.upgrade', { keep: true }]] },
+    { event: 'command', once: true, when: g => told(g, /LakeAboveCrest/), do: [['bark', 'ch8.ottoline.crest', { keep: true }]] },
+    { event: 'command', once: true, when: g => told(g, /SiteOccupied/) && g.last.plan?.actions.some(a => a.type === 'reach_settlement' && a.action === 'create'), do: [['nib', { mood: 'alert' }], ['bark', 'ch8.companion.occupied', { keep: true }]] },
+    { event: 'command', once: true, when: g => !!g.last.plan?.actions.some(a => a.type === 'reach_settlement' && a.action === 'update'), do: [['nib', { mood: 'alert' }], ['bark', 'ch8.companion.wrongcount', { keep: true }]] },
+    { event: 'applied', once: true, when: g => !g.last.ok && !told(g, /LakeAboveCrest|SiteOccupied/), do: [['bark', 'ch8.companion.ring_fail', { keep: true }]] },
+    { event: 'command', once: true, when: g => has(g, 'ch8.no') && g.last.ok && !!g.last.plan?.actions.some(a => a.type === 'reach_settlement' && a.after?.id === TOWN), do: [['bark', 'ch8.companion.choice', { keep: true }]] },
   ],
   puzzles: {
     ask: { zone: 'floor', solved: [
       ['quest', null], ['beat', 2.6], close, ['wait', 0.5], then(c => (c.flags['ch8.met'] ? [] : BRIEF)),
-      ['flag', 'ch8.beacon'], hold(44.5, 70.5, 17, 13, 2.8), ['say', 'ch8.sorrel.beacon'], ['nib', { mood: 'wonder' }], ['say', 'ch8.companion.alive'], ['say', 'ch8.rusk.alive'],
-      hold(38.6, 72.4, 13, 10.6, 1.8), ['say', 'ch8.thole.no'], release, ['flag', 'ch8.no'], ['flag', 'ch8.shown'], papers, ['wait', 0.4], ['quest', 'It ought to be somebody who never signed anything.'], save,
+      ['flag', 'ch8.beacon'], hold(44.5, 70.5, 17, 13, 2.8), ['say', 'ch8.sorrel.beacon'], ['nib', { mood: 'wonder' }], ['say', 'ch8.companion.alive'], ['bark', 'ch8.rusk.alive', { keep: true }],
+      hold(38.6, 72.4, 13, 10.6, 1.8), ['wait', 6.2], ['say', 'ch8.thole.no'], release, ['flag', 'ch8.no'], ['flag', 'ch8.shown'], papers, ['wait', 0.4], ['quest', 'It ought to be somebody who never signed anything.'], save,
     ] },
     ring: { zone: 'floor', solved: [
       ['quest', null], ['mood', 'wonder'], ['beat', 2.4], close, ['wait', 0.4], sweep, plainly, release, ['frame', [8, 42, 66, 40], 4.4], decide, ['cinematic', 'finale'], ['flag', 'ch8.over'], ['nib', { mood: 'happy' }], ['say', 'ch8.nib.over'], ['quest', 'Walk over.'], save,
@@ -291,7 +291,7 @@ defineEvidence('iac', { mastered: (ev, m, c) => here(ev) && ev.ok && !!ev.steps?
 defineEvidence('providers', { mastered: ev => here(ev) && ev.sub === 'init' && ev.ok && /-upgrade/.test(ev.cmd) })
 defineEvidence('apply', { mastered: (ev, m, c) => { if (!here(ev) || !ev.steps?.length) return false; m.coreApplies = (m.coreApplies ?? 0) + 1; if (ev.summaries.some(s => /LakeAboveCrest/.test(s))) m.lakeOver = true; return ev.ok && ((!!m.lakeOver && sectors.water(c.session)) || (m.coreApplies <= 3 && Object.values(sectors).every(f => f(c.session)))) } })
 defineEvidence('modules', { mastered: (ev, m, c) => here(ev) && ev.ok && !!ev.steps?.length && sectors.spires(c.session) && ev.after.filter(a => /^module\..*reach_tower\./.test(a)).length >= 3 })
-defineEvidence('count-for-each', { mastered: ev => here(ev) && ev.ok && made(ev, /reach_lamp\.\w+\["/) && !ev.steps.some(s => s.action === 'delete') })
+defineEvidence('count-for-each', { mastered: ev => here(ev) && made(ev, /\["/) && !ev.steps.some(s => s.action === 'delete') })
 defineEvidence('drift', { mastered: (ev, m, c) => { if (!here(ev)) return false; if (ev.plan?.drift?.length) m.course = true; return !!m.course && ev.ok && ev.sub === 'apply' && (at(c.session.cloud, 'reach_weir', 'weir')?.crest ?? 0) > 12 } })
 defineEvidence('destroy', { mastered: ev => here(ev) && ev.ok && !!ev.steps?.some(s => s.action === 'delete') && !ev.steps.some(s => s.action === 'delete' && s.type === 'reach_settlement') })
 
@@ -307,6 +307,8 @@ built.triggers.push(
   { id: 'course', on: 'course', do: [{ event: 'oneMoreCourse' }, then((c, g) => [{ bark: 'ch8.companion.course', keep: true }, ...(g.ui.slate.open ? [] : [cam('water', 3)])])] },
   { id: 'review', on: 'asked', once: false, if: c => !!c.flags['ch8.no'] && !c.flags['ch8.read'], do: [review] },
 )
+built.oneWays = [...(built.oneWays ?? []), { x: 52.7, y: 70.5, w: 1.6, surface: 'metal' }] // a step off the south deck, so that the first hook is a jump and not a dare
+built.moss = built.moss.map(([x, y, w, ...o]) => [x - 0.4, y, w + 0.8, ...o]) // kind feet: nobody should have to climb this twice, tonight of all nights
 built.puzzles.push({ id: 'page', optional: true, room: 'page', goal: c => !!c.flags['spot:page'], do: [{ sound: 'secret' }] })
 
 built.theme.orb = null // the only light out there is the one behind the fog

@@ -597,7 +597,7 @@ export class Game {
     g.save()
     s.draw(g, w, h, this.settings.reducedMotion ? Math.min(t + 2, s.dur) : t, clamp(t / s.dur, 0, 1), this)
     g.restore()
-    const edge = Math.min(t / 0.7, (s.dur - t) / 0.5, 1)
+    const edge = Math.min(c.shots[i - 1]?.join ? 1 : t / 0.7, s.join ? 1 : (s.dur - t) / 0.5, 1) // `join`: goes on into the next shot without a blink
     if (edge < 1) { g.fillStyle = `rgba(5,7,12,${1 - Math.max(0, edge)})`; g.fillRect(0, 0, w, h) }
     const bar = h * 0.115
     g.fillStyle = '#04060a'; g.fillRect(0, 0, w, bar); g.fillRect(0, h - bar, w, bar)
