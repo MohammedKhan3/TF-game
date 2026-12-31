@@ -5,18 +5,18 @@ const T = 32
 const setting = (page, o) => page.evaluate(q => { const g = window.__game.game; Object.assign(g.settings, q); g.applySettings() }, o)
 
 export default test => {
-  test('three journeys are kept apart', async ({ load, page, step, state, assert }) => {
+  test('three journeys are kept apart', async ({ load, ready, page, step, state, assert }) => {
     await load(); await step(800)
     await page.keyboard.press('Enter'); await step(300); await page.keyboard.press('Escape'); await step(5000)
     await page.evaluate(() => { const g = window.__game.game; g.profile.journal.push('init'); g.save() })
-    await page.reload(); await page.waitForFunction(() => window.__game); await step(800)
+    await page.reload(); await ready(); await step(800)
     await page.getByRole('button', { name: 'Journeys' }).click()
     assert.equal(await page.locator('.slot').count(), 3)
     await page.waitForTimeout(400); await page.screenshot({ path: 'tests/browser/out/journeys.png' })
     await page.locator('.slot').nth(1).getByRole('button', { name: 'Begin here' }).click()
     await step(300); await page.keyboard.press('Escape'); await step(5000)
     assert.deepEqual((await state()).journal, [], 'the second journey starts with an empty journal')
-    await page.reload(); await page.waitForFunction(() => window.__game); await step(800)
+    await page.reload(); await ready(); await step(800)
     await page.getByRole('button', { name: 'Journeys' }).click()
     await page.locator('.slot').nth(0).getByRole('button', { name: 'Continue' }).click(); await step(800)
     assert.deepEqual((await state()).journal, ['init'])

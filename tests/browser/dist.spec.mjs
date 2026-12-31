@@ -1,11 +1,13 @@
 // The single-file build runs from disk and inside a sandboxed frame without storage or network.
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { build } from '../../tools/build.mjs'
+import { build as make } from '../../tools/build.mjs'
 
 import { chapterOne } from './journey.mjs'
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
+let made
+const build = () => (made ??= make()) // once: the tests run side by side and share the file
 export default test => {
   test('runs from file://', async h => {
     const { file } = await build()
@@ -24,5 +26,5 @@ export default test => {
     h.assert.equal(await f.evaluate(() => window.__game.state().scene), 'play'); h.assert.ok(await f.evaluate(() => window.__game.game.time > 0.5), 'time passes')
     h.assert.equal(await f.evaluate(() => { try { return typeof localStorage } catch { return 'blocked' } }), 'blocked')
   })
-  test('chapter 1 can be played from New Game to its end in the single file', { limit: 480_000 }, async h => { const { file } = await build(); await chapterOne(h, { at: pathToFileURL(file).href, name: 'dist' }) })
+  test('chapter 1 can be played from New Game to its end in the single file', { limit: 480_000, rate: 1, sharp: true }, async h => { const { file } = await build(); await chapterOne(h, { at: pathToFileURL(file).href, name: 'dist' }) })
 }

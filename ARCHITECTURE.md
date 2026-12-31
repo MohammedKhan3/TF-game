@@ -143,6 +143,7 @@ Attributes become tiles only in `content/configs/geometry.js` (`shapes`), for re
 ## Tools
 - `npm start [port]` serves the sources. `npm run build` writes `dist/index.html`: one file, no requests, works from `file://` and in a sandboxed frame. The bundler needs `import`/`export` at the start of a line and no import cycles.
 - `npm run test:browser -- [filter]` runs `tests/browser/*.spec.mjs`; page errors, console warnings and outside requests fail a test. Screenshots: `tests/browser/out/`.
+- Tests run in four browsers side by side (`--jobs=N`), longest first. `step(ms)` waits on the game's clock, so a loaded machine makes a test slower, not different. `game.rate` speeds that clock up (3 by default in tests); options `{ rate: 1, sharp: true }` give real time and full resolution, as the two chapter 1 playthroughs use. After `page.reload()` call `ready()`.
 
 ## Browser-test hooks
 `window.__game` exposes: `state()` (serialisable snapshot: scene, chapter, player{x,y,vx,vy,grounded}, flags, quest, inventory, dialogue,

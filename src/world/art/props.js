@@ -130,15 +130,15 @@ defineProp('mast', (g, p, th, t, r) => { // living signal mast
   g.fillStyle = th.light; dot(g, p.x, p.y - h - 4, 3)
 }, { h: 260, w: 120, light: (p, th) => (p.lit ? { x: p.x, y: p.y - (p.h ?? 210) - 4, r: 110, color: th.light, power: 0.7 } : null) })
 defineProp('mushrooms', (g, p, th, t) => { for (const [d, h, s] of [[-9, 10, 6], [0, 17, 9], [10, 8, 5]]) { g.strokeStyle = mix(th.pale, th.fog, 0.3); g.lineWidth = 2; line(g, p.x + d, p.y, p.x + d, p.y - h); g.fillStyle = mix(th.ground.top, th.pale, 0.4 + 0.15 * Math.sin(t * 1.3 + d)); g.beginPath(); g.ellipse(p.x + d, p.y - h, s, s * 0.7, 0, Math.PI, TAU); g.fill() } }, { live: true, light: (p, th) => ({ x: p.x, y: p.y - 14, r: 62, color: th.ground.top, power: 0.5 }) })
-defineProp('footprints', (g, p, th, t, r) => { // ash on a floor, and one line of bare feet in it. They begin at (x) and none come back.
-  const x0 = p.from ?? p.x - 100
-  const x1 = p.to ?? (p.x2 ?? p.x + 140) + 60
-  const y = p.y
+defineProp('ash', (g, p, th, t, r) => { // a drift of ash on a floor, from x to x2
+  const [x0, x1, y] = [p.x, p.x2, p.y]
   const ash = mix(th.ground.top, th.pale, 0.42)
   g.fillStyle = linear(g, 0, y - 1, 0, y + 13, [ash, mix(ash, th.wood, 0.45)])
   g.beginPath(); g.moveTo(x0, y); for (let x = x0; x <= x1; x += 9) { const e = Math.min(1, (x - x0) / 40, (x1 - x) / 40); g.lineTo(x, y - (0.6 + r() * 1.7) * e) } for (let x = x1; x >= x0; x -= 9) { const e = Math.min(1, (x - x0) / 40, (x1 - x) / 40); g.lineTo(x, y + 1 + (12 + r() * 3) * e) } g.closePath(); g.fill()
   g.fillStyle = alpha('#ffffff', 0.18); for (let x = x0 + 30; x < x1 - 30; x += r.range(6, 22)) g.fillRect(x, y + r.range(1, 9), r.range(2, 7), 0.8)
-  const n = Math.round(((p.x2 ?? p.x + 140) - p.x) / 31)
+}, { span: true, z: 6 })
+defineProp('footprints', (g, p, th, t, r, w) => { // the player's own bare feet in the ash, from the bed (x) to the furthest point they have been
+  const n = Math.floor((Math.min(p.x2, w.flags.trail ?? 0) - p.x) / 31)
   for (let i = 0; i < n; i++) {
     const near = i % 2
     const s = near ? 1.25 : 1.05
@@ -148,9 +148,21 @@ defineProp('footprints', (g, p, th, t, r) => { // ash on a floor, and one line o
       g.beginPath(); g.moveTo(-8, 0); g.bezierCurveTo(-8, -2.6, -3, -2.2, 0, -1.4); g.bezierCurveTo(3, -2.9, 7, -2.7, 7, 0); g.bezierCurveTo(7, 2.6, 3, 2.5, 0, 1.5); g.bezierCurveTo(-3, 2, -8, 2.5, -8, 0); g.fill()
       for (const [x, y, q] of near ? [[9.4, -2, 1.5], [10, -0.6, 1], [9.8, 0.7, 0.9], [9.1, 1.9, 0.8]] : [[9.4, 2, 1.5], [10, 0.6, 1], [9.8, -0.7, 0.9], [9.1, -1.9, 0.8]]) { g.beginPath(); g.ellipse(x, y, q, q * 0.72, 0, 0, TAU); g.fill() }
     }
-    g.save(); g.translate(p.x + i * 31, y + (near ? 8.4 : 3)); g.scale(s, s); g.rotate(near ? 0.05 : -0.05); g.translate(0.4, 0.9); foot(alpha('#ffffff', 0.45)); g.translate(-0.4, -0.9); foot(mix(th.wood, '#05060a', 0.6)); g.restore()
+    g.save(); g.translate(p.x + i * 31, p.y + (near ? 8.4 : 3)); g.scale(s, s); g.rotate(near ? 0.05 : -0.05); g.translate(0.4, 0.9); foot(alpha('#ffffff', 0.45)); g.translate(-0.4, -0.9); foot(mix(th.wood, '#05060a', 0.6)); g.restore()
   }
-}, { w: 900, z: 6 })
+}, { span: true, live: true })
+defineProp('nail-post', (g, p, th) => { // where a page was: a bare nail, the paler square it kept clean, and one corner that stayed
+  const { x, y } = p
+  const c = mix(th.wood, th.pale, 0.12)
+  g.fillStyle = linear(g, x - 12, 0, x + 12, 0, [shade(c, 0.05), shade(c, -0.5)]); poly(g, [[x - 11, y + 2], [x - 10, y - 66], [x + 9, y - 69], [x + 11, y + 2]]); g.fill()
+  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 1; for (const d of [-5, 1, 6]) line(g, x + d, y - 2, x + d + 0.6, y - 64)
+  g.save(); g.translate(x, y - 44); g.rotate(0.04)
+  g.fillStyle = alpha(th.pale, 0.34); g.fillRect(-9, -15, 18, 28)
+  g.fillStyle = th.pale; poly(g, [[-9, -15], [6, -15], [3, -10], [-3, -9], [-9, -4]]); g.fill()
+  g.restore()
+  g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1.6; line(g, x + 1, y - 53, x + 5, y - 49)
+  g.fillStyle = '#dfe7f2'; dot(g, x, y - 55, 2.5); g.strokeStyle = '#10151f'; g.lineWidth = 0.8; g.beginPath(); g.arc(x, y - 55, 2.5, 0, TAU); g.stroke()
+}, { h: 80 })
 defineProp('chain', (g, p, th, t) => { const n = Math.round((p.len ?? 70) / 7); g.save(); g.translate(p.x, p.y); g.rotate(Math.sin(t * 0.9 + p.x) * 0.03); g.strokeStyle = shade(th.metal, -0.2); g.lineWidth = 1.7; for (let i = 0; i < n; i++) { g.beginPath(); g.ellipse(0, i * 7, i % 2 ? 1 : 2.8, 4.4, 0, 0, TAU); g.stroke() } if (p.hook !== false) { g.lineWidth = 2.6; g.beginPath(); g.arc(0, n * 7 + 4, 5, -1.5, 2.6); g.stroke() } g.restore() }, { live: true, h: 10, below: 200 })
 
 // --- infrastructure

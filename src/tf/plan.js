@@ -206,7 +206,8 @@ export class Planner {
     this.orphans()
     this.checkReplace()
     const outputs = this.outputs()
-    this.diags.push(...checkBlocks(this.ev))
+    // -target leaves check blocks out.
+    if (!this.included) this.diags.push(...checkBlocks(this.ev))
     return { actions: [...this.actions.values()].sort((a, b) => compareInst(a, b)), outputs, diags: this.diags }
   }
 
@@ -356,7 +357,7 @@ export class Planner {
 /** Failed `check` assertions are warnings, never errors. */
 export function checkBlocks(ev) {
   const out = []
-  for (const m of ev.instances()) for (const c of m.mod.checks) for (const a of c.asserts) out.push(...ev.conditions('Check block assertion failed', [a], m, {}, null).map(d => ({ ...d, severity: 'warning' })))
+  for (const m of ev.instances()) for (const c of m.mod.checks) for (const a of c.asserts) out.push(...ev.conditions('Check block assertion failed', [a], m, {}, null).map(d => ({ ...d, severity: 'warning', check: true })))
   return out
 }
 

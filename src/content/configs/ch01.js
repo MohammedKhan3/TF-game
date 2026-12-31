@@ -31,6 +31,9 @@ const ridge = n => bridge('ridge', 'ridge-step', n)
 // The slate's own job. Its module directory is missing until chapter 7.
 export const CARETAKER_MODULE = `# One caretaker. Don't give them my reasons; they'll spend their life being
 # loyal to them. Give them a slate and somewhere to walk.
+#
+# There'll be no mains after tonight. By one lamp at a window I make it
+# eleven years. Sorry about that, too.
 
 terraform {
   required_providers {
@@ -41,11 +44,13 @@ terraform {
 }
 
 variable "coat" {
-  type = string
+  type    = string
+  default = "ochre, too large"
 }
 
 variable "slate" {
-  type = string
+  type    = string
+  default = "cracked"
 }
 
 variable "purpose" {
@@ -70,8 +75,6 @@ export const NEXT_PAGE = `${needs(REACH).replace('terraform {\n', `terraform {
 module "caretaker" {
   source = "./caretaker"
 
-  coat    = "ochre, too large"
-  slate   = "cracked"
   purpose = "put it back"
 }
 `

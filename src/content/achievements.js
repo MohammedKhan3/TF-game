@@ -15,7 +15,7 @@ export const ACHIEVEMENTS = {
     },
   },
   overshoot: { title: 'A Very Long Reach', text: 'Found the loft.', on: 'solved', when: ev => ev.id === 'loft' },
-  no_thanks: { title: 'No Is an Answer', text: 'Declined an apply that would have destroyed something.', on: 'command', when: ev => ev.cancelled && !!ev.plan?.actions.some(a => a.action === 'delete' || a.action === 'replace') },
+  no_thanks: { title: 'No Is an Answer', text: 'Declined an apply that would have destroyed something.', on: 'command', when: ev => ev.declined && !!ev.plan?.actions.some(a => a.action === 'delete' || a.action === 'replace') },
   asked_nicely: { title: 'Knock First', text: 'Aimed the relay by asking where to aim it.' },
   one_figure: { title: 'Worked Out Once', text: 'Moved all three waters with a single line.' },
   nobody_moved: { title: 'Nobody Moved', text: 'Cleared one hook, and no other lamp was replaced.' },

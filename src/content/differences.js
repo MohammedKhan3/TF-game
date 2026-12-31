@@ -14,7 +14,4 @@ export const DIFFERENCES = [
   { title: 'Console shortcut', body: 'Here "terraform console 1 + 2" answers at once. The real console only takes expressions at its own prompt.' },
   { title: 'Numbers', body: 'Numbers here have about 16 digits; 1 / 3 shows far more in real Terraform. Dividing by zero is an error here; real Terraform makes an infinite number that it then cannot show.' },
   { title: 'Errors', body: 'If a file has several syntax errors, the slate reports the first one. Real Terraform may list more, and its init prints some errors twice. A few messages about regular expressions are worded differently.' },
-  { title: 'Warnings with -auto-approve', body: 'Real Terraform prints the warnings of the plan after the work is done. The slate prints them before.' },
-  { title: 'After -target', body: 'Real Terraform also warns "Applied changes may be incomplete", because -target leaves the rest unchecked. The slate does not, but the advice stands: run a plan without -target afterwards.' },
-  { title: 'destroy -target', body: 'After it the slate lists the outputs; real Terraform does not. The slate also refreshes only the targets and what depends on them.' },
 ]

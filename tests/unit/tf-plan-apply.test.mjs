@@ -195,6 +195,18 @@ test('-target, -replace, taint and untaint', () => {
   assert.deepEqual(acts(plan(ws)), [])
   assert.equal(ws.run('terraform plan -target=[').ok, false)
 })
+test('K1 to K3: warnings follow the work, -target warns afterwards, destroy lists no outputs', () => {
+  const ws = applied(`${RELAY}resource "slate_lamp" "other" {}\noutput "x" {\n  value = 1\n}\n`)
+  const r = ok(ws, 'terraform destroy -auto-approve -target=slate_relay.r')
+  assert.deepEqual(r.steps.map(s => s.address), ['slate_lamp.l', 'slate_relay.r'])
+  assert.deepEqual(r.diagnostics.map(d => d.summary), ['Resource targeting is in effect', 'Applied changes may be incomplete'])
+  const t = text(r)
+  assert.ok(t.indexOf('Destruction complete') < t.indexOf('Resource targeting is in effect'))
+  assert.ok(t.indexOf('Applied changes may be incomplete') < t.indexOf('Destroy complete!'))
+  assert.doesNotMatch(t, /Outputs:/)
+  assert.equal(ws.state.outputs.x.value, 1)
+  assert.deepEqual(ok(ws, 'terraform apply -auto-approve').diagnostics, [])
+})
 test('saved plans apply exactly once', () => {
   const ws = applied(BRIDGE)
   edit(ws, BRIDGE.replace('12', '13'))

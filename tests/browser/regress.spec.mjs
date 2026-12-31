@@ -28,7 +28,7 @@ export default test => {
     const x = (await state()).player.x; await t.hold('ArrowLeft', 500)
     assert.ok((await state()).player.x < x - 50, 'and the player still walks')
   })
-  test('C2 S2: lines never type backwards, and every line of chapter 1 is complete in time', { limit: 60_000 }, async t => {
+  test('C2 S2: lines never type backwards, and every line of chapter 1 is complete in time', { limit: 60_000, rate: 1 }, async t => {
     await t.load(); await t.page.evaluate(() => window.__game.start('sandbox')); await t.step(1500); await t.skipTalk()
     const lines = Object.values(chapter.dialogue).flat().filter(l => l.text)
     // The same rule for all of them, measured on the typewriter itself in small real steps; the first one also watched on screen.
@@ -64,8 +64,8 @@ export default test => {
       await t.page.locator(PAGE).evaluate((e, [v, n]) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); const p = v.split('\n').slice(0, n).join('\n').length + (n ? 1 : 0); e.focus(); e.setSelectionRange(p, p) }, [text, i])
       await t.page.locator('.frag').first().click()
       t.assert.match(await k.text(), /reach_lamp/)
-      await t.page.locator('.term-in').focus(); await t.type('clear'); await t.type('terraform validate')
-      t.assert.match(await t.output(), /configuration is valid/, `caret on line ${i + 1}`)
+      const r = await t.page.evaluate(() => { const q = window.__game.ws.run('terraform validate'); return { ok: q.ok, why: q.diagnostics.map(d => d.summary) } })
+      t.assert.ok(r.ok, `caret on line ${i + 1}: ${r.why}`)
     }
   })
   for (const [name, w, h] of [['portrait', 390, 844], ['landscape', 844, 390]]) test(`M4 m2: slate controls on a phone, ${name}`, { context: { viewport: { width: w, height: h }, hasTouch: true, isMobile: true } }, async t => {
@@ -82,7 +82,7 @@ export default test => {
     await k.settle()
     for (const tab of ['Page', 'Terminal']) {
       await page.locator('#hud-slate').tap(); await t.step(600); await page.locator('.swap').getByText(tab).tap(); await t.step(150)
-      const bad = await page.evaluate(() => [...document.querySelectorAll('.slate button, .slate summary, .slate input')].filter(e => e.offsetParent).map(e => [e.textContent, e.getBoundingClientRect()]).filter(([, r]) => r.width < 40 || r.height < 40 || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight).map(([q, r]) => `${q} ${r.width | 0}x${r.height | 0} at ${r.left | 0},${r.top | 0}`))
+      const bad = await page.evaluate(() => [...document.querySelectorAll('.slate button, .slate summary, .slate input')].filter(e => e.offsetParent && e.checkVisibility()).map(e => [e.textContent, e.getBoundingClientRect()]).filter(([, r]) => r.width < 40 || r.height < 40 || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight).map(([q, r]) => `${q} ${r.width | 0}x${r.height | 0} at ${r.left | 0},${r.top | 0}`))
       assert.deepEqual(bad, [], tab); await t.shot(`phone-${name}-${tab}`)
       await page.locator('.slate .shut').tap(); await t.step(300); assert.ok(!(await t.state()).slate.open, `closed from ${tab}`)
     }
@@ -95,7 +95,7 @@ export default test => {
     const s = await t.state(); t.assert.ok(!s.hintReady); t.assert.notEqual(s.keys, 'hint')
   })
   test('m3: nobody calls a removed bridge solid', async t => {
-    const k = await at(t, 37, 20); await k.openSlate(); await k.swap(); await t.type('terraform init'); await t.type('terraform apply -auto-approve'); await t.step(9000)
+    const k = await at(t, 37, 20); await k.openSlate(); await k.swap(); await t.type('terraform init'); await t.type('terraform apply -auto-approve'); await t.step(5000)
     const n = await t.page.evaluate(() => window.__game.game.ui.logLines.length)
     await t.type('terraform destroy -auto-approve'); await t.step(9000)
     const said = await t.page.evaluate(q => window.__game.game.ui.logLines.slice(q).map(l => l.text), n)
@@ -137,5 +137,42 @@ export default test => {
     await t.page.evaluate(() => { const g = window.__game.game; window.__seen = {}; const f = () => { const s = window.__game.state(); const q = window.__seen; if (s.solved.includes('gorge')) q.solved ??= g.time; if (/all the way/.test(s.bark ?? '')) q.word ??= g.time; if (s.quest === 'Cross.') q.quest ??= g.time; else requestAnimationFrame(f) }; f() })
     await t.type('terraform apply -auto-approve'); await t.until(s => s.quest === 'Cross.')
     const q = await t.page.evaluate(() => window.__seen); t.assert.ok(q.quest - q.solved >= 1.5, JSON.stringify(q)); t.assert.ok(q.word < q.quest, JSON.stringify(q))
+  })
+  test('R2: prints follow the player, the log and the slate have their say, and nothing rings', { sharp: true }, async t => {
+    await t.load(); const k = hands(t); await k.awake()
+    const trail = () => t.page.evaluate(() => window.__game.game.world.flags.trail ?? 0)
+    const said = () => t.page.evaluate(() => window.__game.game.ui.logLines.map(l => l.text).join(' | '))
+    t.assert.ok(await trail() < 6 * 32, 'the ash ahead is unbroken'); t.assert.notEqual((await t.state()).prompt, 'Look at the ash', 'not offered before there is anything to see')
+    await k.walk(10.6); const far = await trail(); t.assert.ok(far > 10 * 32 && far < 13 * 32, `trail to ${far / 32}`)
+    await k.use(); await k.read(); await t.until(async () => /never left a page half full/.test(await said()), { why: 'a word on the log' })
+    await k.walk(4.5); t.assert.equal(await trail() >= far, true); t.assert.equal((await t.state()).prompt, 'Look at the ash'); await t.shot('prints')
+    await k.use(); await k.settle(); t.assert.match(await said(), /from the bed\./)
+    await k.walk(15.4); await k.use(); await k.read(); await t.until(async () => /faced east for years/.test(await said()), { why: 'the window' })
+    await t.page.evaluate(() => { const g = window.__game.game; window.__rang = []; const play = g.audio.play.bind(g.audio); g.audio.play = (n, o) => { window.__rang.push(n); return play(n, o) }; g.world.setFlag('coat') })
+    await t.teleport(88.5, 12); await t.until(async () => /That's weather/.test(await said()), { why: 'the light far off' })
+    t.assert.ok(!(await t.page.evaluate(() => window.__rang)).includes('bell'))
+  })
+  test('R2: "y" and "no" get different answers, and only a real no is an answer', async t => {
+    const k = await at(t, 37, 20); await k.openSlate(); await k.swap(); await t.type('terraform init'); await t.type('terraform apply -auto-approve'); await t.step(5000)
+    const log = () => t.page.evaluate(() => window.__game.game.ui.logLines.map(l => l.text).join(' | '))
+    await t.type('terraform destroy'); await t.step(4000); await t.type('y'); await t.step(4000)
+    t.assert.ok(!(await t.state()).achievements.includes('no_thanks')); t.assert.match(await log(), /All three letters/)
+    await t.page.evaluate(() => { window.__game.game.remarked = -99 }); await t.type('terraform destroy'); await t.step(4000); await t.type('no'); await t.step(4000)
+    t.assert.ok((await t.state()).achievements.includes('no_thanks')); t.assert.match(await log(), /perfectly good answer/)
+  })
+  test('R2: what is short decides the line; next/ keeps its secret', async t => {
+    const k = await at(t, 118, 12); await k.settle(); await k.openSlate(); await k.swap(); await t.type('terraform init')
+    const log = () => t.page.evaluate(() => window.__game.game.ui.logLines.map(l => l.text).join(' | '))
+    await setPage(t, LAMP(8)); await t.type('terraform apply -auto-approve'); await t.step(3000)
+    await setPage(t, `${LAMP(8)} + '\\nresource "reach_lamp" "big" {\\n  site = "overlook"\\n  brightness = 8\\n}\\n'`)
+    await t.type('terraform apply -auto-approve'); await t.until(async () => /Ten measures of oil, all told/.test(await log()), { why: 'the oil' }); t.assert.doesNotMatch(await log(), /Twenty lengths in the rack/)
+    const next = await t.page.evaluate(() => window.__game.game.session.ws.next.files['main.tf'])
+    t.assert.match(next, /put it back/); t.assert.doesNotMatch(next, /ochre|cracked/)
+  })
+  test('the page of differences opens from slate, pause and journal', async t => {
+    const k = await at(t, 37, 20); const open = async () => { await t.step(200); const n = await t.page.locator('.diffs dt').count(); t.assert.ok(n > 10); await t.press('Escape', 200); t.assert.equal(await t.page.locator('.diffs').count(), 0) }
+    await k.openSlate(); await t.page.locator('.sim summary').click(); await t.page.getByRole('button', { name: 'What is different' }).click(); await t.step(300); await t.shot('differences'); await open(); await k.close()
+    await t.press('Escape', 200); await t.page.getByRole('button', { name: 'Not like the real one' }).click(); await open(); await t.press('Escape', 200)
+    await t.press('j', 200); await t.page.getByRole('button', { name: 'How this differs' }).click(); await open()
   })
 }

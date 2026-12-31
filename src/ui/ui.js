@@ -2,6 +2,7 @@
 import { CONCEPTS } from '../content/concepts.js'
 import { ACHIEVEMENTS } from '../content/achievements.js'
 import { AHEAD } from '../content/chapters/index.js'
+import { DIFFERENCES } from '../content/differences.js'
 import { CAPTIONS } from '../content/captions.js'
 import { DEFAULT_KEYS } from '../engine/input.js'
 import { currentSlot, DEFAULT_SETTINGS, listSlots, persistent } from '../save.js'
@@ -112,7 +113,8 @@ export class UI {
   barkProgress() { /* the whole line is shown at once: it must be readable on the move */ }
   toast(text, kind = 'star', sub) {
     const same = sub && this.waiting.find(t => t.sub === sub && t.kind === kind)
-    if (same && kind === 'journal') same.text = 'Some new pages'; else if (same) { same.n++; if (same.n < 3) same.text += `, ${text}` } else this.waiting.push({ text, kind, sub, n: 1 })
+    if (same && same.text === text) return
+    if (same) { same.n++; if (same.n < 3) same.text += `, ${text}` } else this.waiting.push({ text, kind, sub, n: 1 })
     this.nextToast()
   }
   /** At most two at a time; the rest wait their turn. */
@@ -221,8 +223,10 @@ export class UI {
     const g = this.game
     if (g.mode !== 'play') return
     g.save()
-    this.push('pause', this.panel('Paused', 'small.pause', h('div.menu', {}, h('button.btn', { 'data-first': true, onclick: () => this.pop('pause') }, 'Resume'), h('button.btn', { onclick: () => { this.pop('pause'); g.toCheckpoint() } }, 'Return to checkpoint'), h('button.btn', { onclick: () => this.restore() }, 'What the slate remembers'), h('button.btn', { onclick: () => this.confirm('Restart this chapter?', 'The page and the world go back to how you found them.', 'Restart', () => { this.pop('pause'); g.startLevel(g.level.id, { fresh: true }) }) }, 'Restart chapter'), h('button.btn', { onclick: () => this.settings() }, 'Settings'), h('button.btn', { onclick: () => this.controls() }, 'Controls'), h('button.btn', { onclick: () => this.transcript() }, 'What was said'), h('button.btn', { onclick: () => { this.pop('pause'); g.toTitle() } }, 'Save and leave'))))
+    this.push('pause', this.panel('Paused', 'small.pause', h('div.menu', {}, h('button.btn', { 'data-first': true, onclick: () => this.pop('pause') }, 'Resume'), h('button.btn', { onclick: () => { this.pop('pause'); g.toCheckpoint() } }, 'Return to checkpoint'), h('button.btn', { onclick: () => this.restore() }, 'What the slate remembers'), h('button.btn', { onclick: () => this.confirm('Restart this chapter?', 'The page and the world go back to how you found them.', 'Restart', () => { this.pop('pause'); g.startLevel(g.level.id, { fresh: true }) }) }, 'Restart chapter'), h('button.btn', { onclick: () => this.settings() }, 'Settings'), h('button.btn', { onclick: () => this.controls() }, 'Controls'), h('button.btn', { onclick: () => this.transcript() }, 'What was said'), h('button.btn', { onclick: () => this.differences() }, 'Not like the real one'), h('button.btn', { onclick: () => { this.pop('pause'); g.toTitle() } }, 'Save and leave'))))
   }
+  /** How the slate differs from real Terraform. Reached from the slate, the pause menu and the journal. */
+  differences() { if (this.isOpen('differences')) return; this.push('differences', this.panel('How this differs from real Terraform', 'wide', h('p.dim', {}, 'The language and the way of working are real, and carry over. These things do not.'), h('dl.diffs', { tabindex: '0' }, ...DIFFERENCES.map(d => h('div', {}, h('dt', {}, d.title), h('dd', {}, d.body)))))) }
   transcript() { this.push('transcript', this.panel('What was said', 'wide', h('div.talk', {}, ...(this.logLines.length ? this.logLines.map(l => h('p', { style: `--who:${PEOPLE[l.who]?.color ?? '#f3e3c2'}` }, h('b', {}, PEOPLE[l.who]?.name.split(' ')[0] ?? ''), l.text)) : [h('p', {}, 'Nothing yet.')])))) }
   settings() {
     const s = this.game.settings
@@ -271,7 +275,7 @@ export class UI {
       clear(body)
       if (t === 'concepts') {
         const got = g.profile.journal.filter(id => CONCEPTS[id])
-        body.append(...(got.length ? got.map(id => h('article.concept', { 'data-c': id }, h('h3', {}, CONCEPTS[id].title, g.profile.mastery[id] ? h('small', {}, WORDS[g.profile.mastery[id].mark]) : null), h('p', {}, CONCEPTS[id].text), h('details', {}, h('summary', {}, 'Outside the Reach'), h('pre.snip', {}, ...highlight(CONCEPTS[id].code.trim()).map(x => h(`span.t-${x.cls}`, {}, x.text)))))) : [h('p.dim', {}, 'Blank pages, so far.')]))
+        body.append(...(got.length ? got.map(id => h('article.concept', { 'data-c': id }, h('h3', {}, CONCEPTS[id].title, g.profile.mastery[id] ? h('small', {}, WORDS[g.profile.mastery[id].mark]) : null), h('p', {}, CONCEPTS[id].text), h('details', {}, h('summary', {}, 'Outside the Reach'), h('pre.snip', {}, ...highlight(CONCEPTS[id].code.trim()).map(x => h(`span.t-${x.cls}`, {}, x.text)))))) : [h('p.dim', {}, 'Blank pages, so far.')]), h('button.btn.more', { onclick: () => this.differences() }, 'How this differs from real Terraform'))
       } else if (t === 'lore') {
         const got = g.profile.lore.map(id => g.loreEntry(id)).filter(Boolean)
         body.append(...(got.length ? got.map(l => h(`article.paper${l.record ? '.record' : ''}`, {}, h('h3', {}, l.title), h('p', {}, ...rich(l.text)))) : [h('p.dim', {}, 'Nothing found. Look behind things.')]))
@@ -300,8 +304,8 @@ export class UI {
     const go = fn => { this.pop('report'); fn() }
     const text = level.report?.tally?.(stats) ?? level.report?.text
     const story = h('div.panel-in.story', {}, h('small.kick', {}, level.number ? `Chapter ${level.number}` : 'Complete'), h('h2', {}, level.title), text ? h('p.lead', {}, ...text.split(/(?<=\.) /).map(l => h('span', {}, l))) : null, level.report?.next ? h('p.next', {}, level.report.next) : null,
-      h('div.row', { 'data-row': '' }, h('button.btn', { onclick: () => turn(true) }, 'Notes on the work'), h('button.btn.hot', { 'data-first': true, onclick: () => go(() => (next ? this.game.startLevel(next.id, { fresh: true }) : this.game.toTitle())) }, next ? `On to ${next.title}` : 'Title')))
-    const notes = h('div.panel-in.notes', { hidden: true }, h('small.kick', {}, level.title), h('h2', {}, 'Notes on the work'),
+      h('div.row', { 'data-row': '' }, h('button.btn', { onclick: () => turn(true) }, 'In the journal'), h('button.btn.hot', { 'data-first': true, onclick: () => go(() => (next ? this.game.startLevel(next.id, { fresh: true }) : this.game.toTitle())) }, next ? `On to ${next.title}` : 'Title')))
+    const notes = h('div.panel-in.notes', { hidden: true }, h('small.kick', {}, level.title), h('h2', {}, 'In the journal'),
       h('div.cells', {}, cell(`${mins}:${String(Math.floor(stats.seconds % 60)).padStart(2, '0')}`, 'time'), cell(stats.plans, 'plans read'), cell(stats.applies, 'applies'), stats.papersOf ? cell(`${stats.papers}/${stats.papersOf}`, 'papers') : cell(`${stats.found}/${stats.foundOf}`, 'papers and pieces'), stats.room !== null ? cell(stats.room ? 'found' : '\u2014', 'hidden room') : cell(`${stats.optional}/${stats.optionalOf}`, 'side works')),
       marks.length ? h('div.learned', {}, ...marks.map(([id, m]) => h(`div.learn.m${m?.mark ?? 0}`, {}, h('i', { 'aria-hidden': true }), h('b', {}, CONCEPTS[id].title), h('span', {}, m ? `${WORDS[m.mark]}${m.help ? ', with help' : ''}` : 'not met yet')))) : null,
       h('div.row', { 'data-row': '' }, h('button.btn', { onclick: () => turn(false) }, 'Back'), h('button.btn', { onclick: () => go(() => {}) }, 'Stay here')))

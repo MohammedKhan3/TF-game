@@ -97,6 +97,7 @@ export class World {
     this.checkpoint = { id: 'spawn', x: px(sp.x), y: px(sp.y) }
     this.nib.place(px(sp.x) - 40, px(sp.y) - 60)
     this.nib.visible = level.nib !== false
+    this.trail = this.liveDecor.find(d => d.type === 'footprints')
     this.chunks = new Map()
     this.chunkUse = 0
     this.warm()
@@ -249,6 +250,7 @@ export class World {
       if (ev.type === 'splash') { this.sound('splash'); this.bursts.splash(p.cx, p.feet - 20, ev.big ? 26 : 12) }
       if (ev.type === 'grab') this.sound('interact')
     }
+    if (this.trail && p.grounded && Math.abs(p.feet - this.trail.y) < 4 && p.cx < this.trail.x2 + TILE && p.cx > (this.flags.trail ?? 0)) this.flags.trail = Math.round(p.cx)
     const w = this.winds.find(z => overlap(p, z))
     this.wind = damp(this.wind, (this.th.indoor ? 0 : Math.sin(this.t * 0.4) * 0.5 - 0.6) + (w ? w.vx / 300 : 0), 2, dt)
     const foot = this.art.update(dt, p, this.wind)
@@ -387,7 +389,7 @@ export class World {
     if (P.span) return { x: Math.min(d.x, d.x2) - 30, y: Math.min(d.y, d.y2 ?? d.y) - 30 - (P.above ?? 0), w: Math.abs(d.x2 - d.x) + 60, h: Math.abs((d.y2 ?? d.y) - d.y) + 90 + (P.above ?? 0) }
     const w = Math.max(P.w, d.w ?? 0, (d.s ?? 0) * 3)
     const h = Math.max(P.h, d.h ?? 0, (d.s ?? 0) * 4)
-    return { x: d.x - w / 2 - 20, y: d.y - h - 20, w: w + (d.type === 'footprints' || d.type === 'fence' ? w : 0) + 40, h: h + 40 + (P.below ?? 0) }
+    return { x: d.x - w / 2 - 20, y: d.y - h - 20, w: w + (d.type === 'fence' ? w : 0) + 40, h: h + 40 + (P.below ?? 0) }
   }
   /** Paints the chunks around the start so that the first frames do not stutter. */
   warm() { this.warmQueue = null }

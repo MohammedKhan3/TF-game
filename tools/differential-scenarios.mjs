@@ -14,9 +14,6 @@ const line = run => ({ run })
 const A = res('a', '  input = "oak"')
 const TWO = `${res('a', '  input = "oak"')}\n${res('b', '  input = terraform_data.a.output')}`
 export const DISCLOSED = {
-  k1: 'K1: with -auto-approve the CLI prints plan warnings after the work',
-  k2: 'K2: no "Applied changes may be incomplete" warning after -target',
-  k3: 'K3: outputs are listed after destroy -target',
   twice: 'real `init` prints structural errors twice',
   first: 'only the first syntax error of a file is reported',
   help: 'help texts are shorter',
@@ -264,7 +261,7 @@ add('var-invalid-env', SPAN, [INIT, 'plan', 'apply -auto-approve'], { env: { TF_
 add('var-spaces', SPAN, [INIT, line('terraform plan -var "span = 3"'), line('terraform plan -var "span =3"'), line('terraform plan -var "span= 3"'), line('terraform plan -var span'), line('terraform plan -input=false -var =3'), line('terraform plan -var ""')])
 add('var-undeclared-tfvars-and-missing', { 'main.tf': SPAN, 'terraform.tfvars': 'spam = 3\n' }, [INIT, 'plan -input=false', { run: 'terraform plan', stdin: '3\n' }])
 add('var-undeclared-init', { 'main.tf': SPAN, 'terraform.tfvars': 'spam = 3\n' }, ['init'])
-add('var-undeclared-auto-approve', { 'main.tf': A, 'terraform.tfvars': 'spam = 3\n' }, [INIT, 'apply -auto-approve'], { known: DISCLOSED.k1 })
+add('var-undeclared-auto-approve', { 'main.tf': A, 'terraform.tfvars': 'spam = 3\n' }, [INIT, 'apply -auto-approve'])
 add('var-undeclared-many', { 'main.tf': A, 'terraform.tfvars': 'spam = 3\nham = 4\neggs = 5\ntoast = 6\n' }, [INIT, 'plan', 'plan -compact-warnings'], { known: 'the CLI picks the two names it shows at random', checks: ['names'] })
 add('var-undeclared-cli', A, [INIT, 'plan -var x=1'])
 add('var-tfvars-type', { 'main.tf': SPAN, 'terraform.tfvars': 'span = [1]\n' }, [INIT, 'plan'])
@@ -302,9 +299,29 @@ add('apply-ignore-changes', res('a', '  input = 1\n  lifecycle {\n    ignore_cha
 add('apply-prevent-destroy', res('a', '  triggers_replace = 1\n  lifecycle {\n    prevent_destroy = true\n  }'), [INIT, APPLY, 'destroy -auto-approve', { run: 'terraform plan', files: { 'main.tf': res('a', '  triggers_replace = 2\n  lifecycle {\n    prevent_destroy = true\n  }') } }, 'plan -destroy'])
 add('apply-postcondition', res('a', '  input = 1\n  lifecycle {\n    postcondition {\n      condition     = self.output == 2\n      error_message = "Not two."\n    }\n  }'), [INIT, 'plan', 'apply -auto-approve', 'state list'])
 add('apply-check-warning', `${A}\ncheck "oak" {\n  assert {\n    condition     = terraform_data.a.input == "ash"\n    error_message = "Wrong wood."\n  }\n}\n`, [INIT, 'plan', { run: 'terraform apply', stdin: 'yes\n' }])
-add('apply-check-warning-auto', `${A}\ncheck "oak" {\n  assert {\n    condition     = terraform_data.a.input == "ash"\n    error_message = "Wrong wood."\n  }\n}\n`, [INIT, 'apply -auto-approve'], { known: DISCLOSED.k1 })
-add('apply-target', TWO, [INIT, 'apply -auto-approve -target=terraform_data.a'], { known: DISCLOSED.k2 })
-add('destroy-target', `${TWO}\noutput "x" {\n  value = 1\n}\n`, [INIT, APPLY, 'destroy -auto-approve -target=terraform_data.a'], { known: `${DISCLOSED.k2}; ${DISCLOSED.k3}` })
+add('apply-check-warning-auto', `${A}\ncheck "oak" {\n  assert {\n    condition     = terraform_data.a.input == "ash"\n    error_message = "Wrong wood."\n  }\n}\n`, [INIT, 'apply -auto-approve', 'apply', 'apply -refresh-only -auto-approve', 'destroy -auto-approve'])
+add('apply-target', TWO, [INIT, 'apply -auto-approve -target=terraform_data.a'])
+add('destroy-target', `${TWO}\noutput "x" {\n  value = 1\n}\n`, [INIT, APPLY, 'destroy -auto-approve -target=terraform_data.a'])
+// Plan warnings, "Applied changes may be incomplete" and outputs with -target (K1 to K3)
+const OUTS = `${TWO}\n${res('c', '  input = terraform_data.b.output')}\noutput "x" {\n  value = 1\n}\noutput "b" {\n  value = terraform_data.b.output\n}\n`
+const OAK = 'check "oak" {\n  assert {\n    condition     = terraform_data.a.output == "ash"\n    error_message = "Wrong wood."\n  }\n}\n'
+const NOT_TWO = res('a', '  input = 1\n  lifecycle {\n    postcondition {\n      condition     = self.output == 2\n      error_message = "Not two."\n    }\n  }')
+add('target-apply-asks', OUTS, [INIT, { run: 'terraform apply -target=terraform_data.a', stdin: 'yes\n' }, { run: 'terraform apply -target=terraform_data.b', stdin: 'no\n' }, 'apply -target=terraform_data.a', 'plan'])
+add('target-apply-saved', OUTS, [INIT, 'plan -out=p -target=terraform_data.b', 'apply p'])
+add('target-apply-compact', { 'main.tf': OUTS, 'terraform.tfvars': 'spam = 3\n' }, [INIT, 'apply -auto-approve -compact-warnings -target=terraform_data.a', { run: 'terraform apply -compact-warnings -target=terraform_data.b', stdin: 'yes\n' }])
+add('target-apply-fails', { 'main.tf': NOT_TWO, 'terraform.tfvars': 'spam = 3\n' }, [INIT, 'apply -auto-approve -target=terraform_data.a'])
+add('target-apply-check', `${TWO}\n${OAK}`, [INIT, APPLY, 'plan -target=terraform_data.a', 'apply -auto-approve -target=terraform_data.a', 'apply -auto-approve', 'plan -refresh-only', 'plan -refresh-only -target=terraform_data.a', 'plan -destroy -target=terraform_data.b', 'destroy -auto-approve -target=terraform_data.b'])
+add('target-apply-saved-warning', { 'main.tf': OUTS, 'terraform.tfvars': 'spam = 3\n' }, [INIT, 'plan -out=p -target=terraform_data.a', 'apply p', 'apply p'])
+add('target-plan-compact', { 'main.tf': OUTS, 'terraform.tfvars': 'spam = 3\n' }, [INIT, 'plan -compact-warnings -target=terraform_data.a', 'plan -compact-warnings -out=p', 'apply -compact-warnings p'])
+add('target-apply-refresh-only', OUTS, [INIT, APPLY, 'apply -refresh-only -auto-approve -target=terraform_data.a'])
+add('target-destroy-asks', OUTS, [INIT, APPLY, { run: 'terraform destroy -target=terraform_data.b', stdin: 'yes\n' }, 'output', 'destroy -target=terraform_data.b', 'destroy -auto-approve', 'output'])
+add('target-destroy-apply', OUTS, [INIT, APPLY, 'apply -destroy -auto-approve -target=terraform_data.c'])
+add('target-destroy-saved', OUTS, [INIT, APPLY, 'plan -destroy -out=p -target=terraform_data.c', 'apply p'])
+add('target-destroy-keyed', `${res('k', '  count = 2\n  input = count.index')}\n${res('l', '  input = terraform_data.k[0].output')}`, [INIT, APPLY, line("terraform plan -destroy '-target=terraform_data.k[1]'"), 'plan -destroy -target=terraform_data.l', line("terraform destroy -auto-approve '-target=terraform_data.k[0]'")])
+add('target-destroy-no-block', OUTS, [INIT, APPLY, { run: 'terraform plan -destroy -target=terraform_data.a', files: { 'main.tf': A } }, 'plan -destroy -target=terraform_data.c', 'destroy -auto-approve -target=terraform_data.b'])
+add('auto-approve-check-unknown', `${TWO}\n${OAK}`, [INIT, 'apply -auto-approve', 'plan -out=p', 'apply p'])
+add('auto-approve-fails-with-warning', { 'main.tf': NOT_TWO, 'terraform.tfvars': 'spam = 3\n' }, [INIT, 'apply -auto-approve'])
+add('auto-approve-destroy-warning', { 'main.tf': OUTS, 'terraform.tfvars': 'spam = 3\n' }, [INIT, APPLY, 'apply', 'destroy -auto-approve', 'destroy'])
 add('plan-target', TWO, [INIT, 'plan -target=terraform_data.a', 'plan -target=terraform_data.b', 'plan -target=wibble', 'plan -target=terraform_data.zzz'])
 add('destroy-outputs', `${A}\noutput "x" {\n  value = terraform_data.a.input\n}\n`, [INIT, APPLY, 'plan -destroy', { run: 'terraform destroy', stdin: 'yes\n' }, 'output', 'state list', 'show'])
 add('destroy-answers', A, [INIT, APPLY, { run: 'terraform destroy', stdin: 'y\n' }, { run: 'terraform apply -destroy', stdin: 'no\n' }, { run: 'terraform apply -destroy', stdin: 'yes\n' }])

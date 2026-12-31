@@ -10,7 +10,7 @@ import { fmt, highlight } from './highlight.js'
 import { parseExpr, parseHCL } from './parser.js'
 import { unifiedDiff } from './udiff.js'
 import { parseRef, resKey } from './refs.js'
-import { applyMoves, Planner, refresh, sensPaths, sourceOf, valsOf } from './plan.js'
+import { applyMoves, checkBlocks, Planner, refresh, sensPaths, sourceOf, valsOf } from './plan.js'
 import { classify, isApplyable, outputLines, planText, RULE, showOutputs, stateResourceText, summarize } from './planview.js'
 import { BUILTIN, normalizeRegistry, shortSource } from './provider.js'
 import { isKnownProvider, notHere, REAL_COMMANDS, REAL_FLAGS } from './real.js'
@@ -169,7 +169,7 @@ export class Workspace {
   }
   /** Runs one command; leaves its exit code in ctx.code. */
   * one(ctx, { words, raw }, chained) {
-    Object.assign(ctx, { failed: false, code: 0, detailed: false, cmd: undefined, sources: null, compact: false })
+    Object.assign(ctx, { failed: false, code: 0, detailed: false, cmd: undefined, sources: null, compact: false, held: null })
     ctx.boxed = this.color && !words.some(x => /^--?no-color$/.test(x))
     if (chained && words[0] !== 'terraform') {
       this.print(ctx, `slate: ${words[0]}: only terraform commands can be chained`, 'err')
@@ -193,7 +193,7 @@ export class Workspace {
     const located = diags.map(d => locate(d, ctx.sources))
     ctx.diagnostics.push(...located)
     if (ctx.compact && !diags.some(d => d.severity === 'error')) {
-      this.print(ctx, `\nWarnings:\n\n${diags.map((d, i) => `- ${d.summary}${d.range ? `\n  on ${located[i].file} line ${located[i].line}${d.similar ? ` (and ${d.similar} more)` : ''}` : ''}`).join('\n')}\n\nTo see the full warning notes, run Terraform without -compact-warnings.\n`, 'warn')
+      this.print(ctx, `\nWarnings:\n\n${diags.map((d, i) => `- ${d.summary}${d.range ? `\n  on ${located[i].file} line ${located[i].line}${d.similar ? ` (and ${d.similar} more)` : ''}` : ''}`).join('\n')}\n\nTo see the full warning notes, run Terraform without -compact-warnings.`, 'warn')
       return
     }
     for (const l of located) {
@@ -623,13 +623,14 @@ export class Workspace {
     // Refresh. With -target only the targeted objects and their dependencies are read.
     const planner = new Planner({ root, graph, registry: this.registry, cloud: this.cloud, vars: vr.vars, prior: insts, moved, priorOutputs: state.outputs, targets: flags.target, replace: flags.replace, out: t => this.print(ctx, t, 'dim') })
     const scope = this.refreshScope(insts, graph, planner, flags.target, mode)
+    const doomed = mode === 'destroy' ? this.destroyScope(insts.values(), flags.target) : null
     if (flags.refresh !== false) {
       const r = refresh(new Map([...insts].filter(([a]) => scope(a))), this.registry, this.cloud, t => this.print(ctx, t, 'dim'))
       plan.drift = r.drift
       for (const a of [...insts.keys()]) if (scope(a)) { if (r.insts.has(a)) insts.set(a, r.insts.get(a)); else insts.delete(a) }
     }
     if (mode === 'destroy') {
-      for (const i of [...insts.values()].filter(x => x.mode === 'managed' && scope(x.address))) {
+      for (const i of [...insts.values()].filter(x => x.mode === 'managed' && doomed(x.address))) {
         const def = this.registry.get(sourceOf(i.provider))?.resources[i.type]
         const res = graph.nodes.get(configAddr(i.address))?.item ?? null
         plan.actions.push({ ...i, def, res, action: 'delete', before: valsOf(def, i), after: null, replacePaths: [] })
@@ -642,7 +643,7 @@ export class Workspace {
       const ev = this.stateEvaluator(root, insts, vr.vars)
       planner.ev = ev
       plan.outputs = planner.outputs()
-      diags.push(...planner.diags)
+      diags.push(...planner.diags, ...(flags.target.length ? [] : checkBlocks(ev)))
     } else {
       planner.imports = this.importMap(root, planner.ev)
       const p = planner.run()
@@ -663,11 +664,18 @@ export class Workspace {
   refreshScope(insts, graph, planner, targets, mode) {
     if (!targets.length) return () => true
     if (mode !== 'destroy') return a => planner.targeted(a)
-    // Destroying a target also destroys everything that depends on it.
-    const hit = new Set([...insts.keys()].filter(a => targets.some(t => covers(t, a))))
+    // Objects without a block are linked only to each other: there the dependents of a target are read as well.
+    const orphans = this.destroyScope([...insts.values()].filter(i => !graph.nodes.has(configAddr(i.address))), targets)
+    return a => planner.targeted(a) || orphans(a)
+  }
+  /** Destroying a target also destroys everything that depends on it. */
+  destroyScope(insts, targets) {
+    if (!targets.length) return () => true
+    const all = [...insts]
+    const hit = new Set(all.map(i => i.address).filter(a => targets.some(t => covers(t, a))))
     for (let grew = true; grew;) {
       grew = false
-      for (const i of insts.values()) if (!hit.has(i.address) && [...hit].some(h => i.deps.includes(configAddr(h)))) { hit.add(i.address); grew = true }
+      for (const i of all) if (!hit.has(i.address) && [...hit].some(h => i.deps.includes(configAddr(h)))) { hit.add(i.address); grew = true }
     }
     return a => hit.has(a)
   }
@@ -696,8 +704,12 @@ export class Workspace {
     if (!errored || (ctx.cmd === 'plan' ? plan.mode !== 'destroy' : shown)) this.print(ctx, planText(plan, valsOf, errored))
     const pub = publicPlan(plan)
     ctx.extra.plan = pub
-    this.report(ctx, diags)
+    // Without a question to answer, the CLI keeps the warnings until the work is done. Failed checks are then evaluated again.
+    const asks = isApplyable(plan) && !flags['auto-approve']
+    if (!errored && ['apply', 'destroy'].includes(ctx.cmd) && !asks) ctx.held = diags.filter(d => !d.check)
+    else this.report(ctx, diags)
     if (errored) throw new Exit(1)
+    record.targeted = flags.target.length > 0
     record.actions = pub.actions
     record.outputs = pub.outputs
     record.applyable = isApplyable(plan)
@@ -711,13 +723,15 @@ export class Workspace {
     ctx.sources = parseFiles(record.files)
     const { root } = loadConfig(ctx.sources, record.modules ?? {})
     const prior = instancesOf({ resources: clone(record.prior) })
-    if (record.mode === 'refresh-only') {
-      this.writeState(prior, Object.fromEntries(record.outputs.filter(o => o.action !== 'delete').map(o => [o.name, { value: o.after, type: o.type, ...(o.sensitive ? { sensitive: true } : {}) }])))
-      ctx.extra.steps = []
-      return { counts: { import: 0, add: 0, change: 0, destroy: 0 }, diags: [] }
-    }
     const vars = new Map(Object.entries(record.vars).map(([n, v]) => [n, markPaths(fromJS(v.value, typeFromJSON(v.type)), v.sens)]))
-    const r = applyPlan({ root, graph: buildGraph(root), registry: this.registry, cloud: this.cloud, vars, prior, actions: record.actions, outputs: record.outputs, priorOutputs: record.priorOutputs, out: t => this.print(ctx, t, 'step') })
+    if (record.mode === 'refresh-only') {
+      const outs = Object.fromEntries(record.outputs.filter(o => o.action !== 'delete').map(o => [o.name, { value: o.after, type: o.type, ...(o.sensitive ? { sensitive: true } : {}) }]))
+      // Outputs that -target left out of the plan stay as they are.
+      this.writeState(prior, Object.fromEntries(Object.entries({ ...(record.targeted ? record.priorOutputs : {}), ...outs }).sort((a, b) => (a[0] < b[0] ? -1 : 1))))
+      ctx.extra.steps = []
+      return { counts: { import: 0, add: 0, change: 0, destroy: 0 }, diags: record.targeted ? [] : checkBlocks(this.stateEvaluator(root, prior, vars)) }
+    }
+    const r = applyPlan({ root, targeted: record.targeted, graph: buildGraph(root), registry: this.registry, cloud: this.cloud, vars, prior, actions: record.actions, outputs: record.outputs, priorOutputs: record.priorOutputs, out: t => this.print(ctx, t, 'step') })
     this.writeState(r.insts, r.outputs)
     ctx.extra.steps = r.steps
     return r
@@ -738,13 +752,15 @@ export class Workspace {
       if (a.replace(/\r?\n$/, '') !== 'yes') { this.print(ctx, `${mode === 'destroy' ? 'Destroy' : 'Apply'} cancelled.`, 'warn'); throw new Exit(1) }
     }
     const r = this.applyRecord(ctx, record)
-    this.report(ctx, r.diags)
+    const incomplete = record.targeted ? [warn('Applied changes may be incomplete', 'The plan was created with the -target option in effect, so some changes requested in the configuration may have been ignored and the output values may not be fully updated. Run the following command to verify that no other changes are pending:\n    terraform plan\n\nNote that the -target option is not suitable for routine use, and is provided only for exceptional situations such as recovering from errors or mistakes, or when Terraform specifically suggests to use it as part of an error message.')] : []
+    this.report(ctx, [...(ctx.held ?? []), ...incomplete, ...r.diags])
     ctx.outputs = this.outputsJS()
     if (ctx.failed) throw new Exit(1)
     const c = r.counts
     if (ctx.cmd === 'destroy') this.print(ctx, `\nDestroy complete! Resources: ${c.destroy} destroyed.`)
     else this.print(ctx, `\nApply complete! Resources: ${c.import ? `${c.import} imported, ` : ''}${c.add} added, ${c.change} changed, ${c.destroy} destroyed.`)
-    const outs = this.state.outputs
+    // `destroy` never lists outputs, not even those that -target left in the state; `apply -destroy` does.
+    const outs = ctx.cmd === 'destroy' ? {} : this.state.outputs
     if (Object.keys(outs).length) this.print(ctx, `\nOutputs:\n\n${outputLines(outs)}`)
   }
   outputsJS() { return Object.fromEntries(Object.entries(this.state.outputs).map(([n, o]) => [n, o.value])) }
@@ -773,7 +789,9 @@ export class Workspace {
       if (ctx.cmd === 'destroy') fail('Destroy can\'t be called with a plan file', `If this plan was created using plan -destroy, apply it using:\n  terraform apply ${JSON.stringify(args[0])}`)
       const given = self.givenVariables(ctx, flags)
       const { root } = self.ready(ctx)
-      const diags = self.undeclared(given, root.variables).filter(d => d.severity === 'error')
+      const undeclared = self.undeclared(given, root.variables)
+      ctx.held = undeclared.filter(d => d.severity === 'warning')
+      const diags = undeclared.filter(d => d.severity === 'error')
       for (const [n, g] of given) {
         const planned = rec.vars[n]
         if (!planned || !['cli', 'named'].includes(g.from)) continue

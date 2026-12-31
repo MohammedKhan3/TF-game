@@ -1,13 +1,13 @@
 // What counts as understanding (GAME_DESIGN.md 5.3). Judged from commands, plans and state only, never from what was typed.
 // Each concept has up to three rules (ev, m, ctx) -> bool: discovered, applied, mastered. `m` remembers facts between commands and
 // is saved with the profile. Chapters add or replace rules with defineEvidence(). A rule that is missing can never be met.
-// ev: {cmd, sub, ok, cancelled, summaries, plan, steps, before: [address], after: [address], started: [address], edited, chapter, ws, puzzle, hintTier}
+// ev: {cmd, sub, ok, cancelled, declined, summaries, plan, steps, before: [address], after: [address], started: [address], edited, chapter, ws, puzzle, hintTier}
 export const EVIDENCE = {}
 export function defineEvidence(concept, rules) { EVIDENCE[concept] = { ...EVIDENCE[concept], ...rules } }
 
 const acts = ev => (ev.plan?.actions ?? []).map(a => a.action)
 const changes = ev => !!ev.plan && ev.ok && acts(ev).some(a => a !== 'no-op' && a !== 'read')
-const refused = /lock file|not installed|initiali[sz]/i
+const refused = /lock file|not installed|initiali[sz]|Missing required provider/i
 const later = (ev, n) => Number(ev.chapter.slice(2)) >= n
 
 /** Keeps the facts that rules need across commands. Called after the rules have seen the event. */

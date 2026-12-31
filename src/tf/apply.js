@@ -163,7 +163,7 @@ export function applyPlan(o) {
 
   for (const i of insts.values()) if (graph.nodes.has(configAddr(i.address))) i.deps = [...closure(configAddr(i.address))]
   ev.invalidate()
-  diags.push(...checkBlocks(ev))
+  if (!o.targeted) diags.push(...checkBlocks(ev))
   return { insts, steps, diags, counts, outputs: finalOutputs(o, ev) }
 }
 

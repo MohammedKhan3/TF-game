@@ -253,7 +253,12 @@ export class Socket {
     const w = Math.max(...text.map(x => g.measureText(x).width)) + 18
     const h = text.length * 15 + 9
     // A lamp's ghost is a circle full of marks: its label stands outside.
-    if (beside) g.translate(ring.x + ring.r + (w / 2 + 12) * s, ring.y + h / 2 * s); else g.translate(at.x, at.y)
+    // It stays on the screen: on the other side of the circle if there is no room, and never past an edge.
+    const m = g.getTransform()
+    const [lo, hi] = [(8 - m.e) / m.a + w / 2 * s, (g.canvas.width - 8 - m.e) / m.a - w / 2 * s]
+    const off = beside ? ring.r + (w / 2 + 12) * s : 0
+    const want = beside ? (ring.x + off > hi && ring.x - off > lo ? ring.x - off : ring.x + off) : at.x
+    g.translate(Math.max(lo, Math.min(hi, want)), beside ? ring.y + h / 2 * s : at.y)
     g.scale(s, s)
     g.fillStyle = 'rgba(5,12,18,.82)'; rr(g, -w / 2, -h, w, h, 3); g.fill()
     g.strokeStyle = alpha(c, 0.8); g.lineWidth = 1; g.stroke()

@@ -18,7 +18,7 @@ export class Mastery {
     const files = JSON.stringify(g.ws.files)
     const cmd = r.command ?? ''
     const ev = {
-      cmd, sub: extra.sub ?? cmd.trim().split(/\s+/)[1] ?? '', ok: r.ok !== false, cancelled: !!r.cancelled, summaries: (r.diagnostics ?? []).map(d => d.summary), plan: r.plan ?? null, steps: r.steps ?? null,
+      cmd, sub: extra.sub ?? cmd.trim().split(/\s+/)[1] ?? '', ok: r.ok !== false, cancelled: !!r.cancelled, declined: !!r.declined, summaries: (r.diagnostics ?? []).map(d => d.summary), plan: r.plan ?? null, steps: r.steps ?? null,
       before: this.before ?? [], after: managed(g.ws), started: written(g.startFiles()), edited: this.files !== undefined && this.files !== files, chapter: g.level.id, ws: g.activeWs, puzzle: g.director?.hints.current?.id ?? null, hintTier: g.director?.hints.recent ?? 0,
     }
     const met = []

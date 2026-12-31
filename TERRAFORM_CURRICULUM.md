@@ -599,7 +599,6 @@ Put these in an in-game "How this differs from real Terraform" page, reachable f
 | Other operators are scripted | No notice needed |
 | Numbers have about 16 digits; dividing by zero is an error | "Real Terraform calculates with far more digits." |
 | Of several syntax errors in a file only the first is reported; `init` prints structural errors once | Say so |
-| `-auto-approve` prints plan warnings before the work; `-target` has no "Applied changes may be incomplete" warning; `destroy -target` prints outputs and a targeted destroy refreshes only its targets (K1 to K3 of the first review) | Say so |
 | Help texts and the `-json` records are shorter; `terraform console EXPR` is an addition | Say so |
 
 The player reads these in `src/content/differences.js`. `node tools/differential.mjs` compares the simulator with the real CLI on several hundred scenarios and fails on any difference that is not listed there as disclosed.

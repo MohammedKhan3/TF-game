@@ -42,7 +42,7 @@ export class Slate {
     this.ghost = h('span.term-ghost', { 'aria-hidden': true })
     this.ps1 = h('span.ps1', {}, '$')
     this.chips = h('div.chips', { 'aria-label': 'Quick commands' })
-    this.sim = h('details.sim', {}, h('summary', { 'aria-label': 'About this simulation' }, h('span.lg', {}, 'simulation'), h('span.sm', {}, '?')), h('p', {}, 'This slate runs a simulator written for this game. It reads real HCL and follows Terraform 1.x, but every provider, bridge and lamp is fictional. Nothing here reaches a cloud, a registry or your computer.'))
+    this.sim = h('details.sim', {}, h('summary', { 'aria-label': 'About this simulation' }, h('span.lg', {}, 'simulation'), h('span.sm', {}, '?')), h('p', {}, 'This slate runs a simulator written for this game. It reads real HCL and follows Terraform 1.x, but every provider, bridge and lamp is fictional. Nothing here reaches a cloud, a registry or your computer.', h('button.btn', { onclick: () => { this.sim.open = false; game.ui.differences() } }, 'What is different')))
     this.edPane = h('div.pane.ed', {}, h('div.tabbar', {}, this.dirs, this.tabs), h('div.code', {}, this.gutter, h('div.code-wrap', {}, this.hl, this.area)), this.note, this.tray)
     this.termPane = h('div.pane.term', {}, h('div.termbar', {}, h('span.termname', {}, 'terminal'), this.gauge = h('span.gauge', { hidden: true })), this.out, h('label.term-line', {}, this.ps1, h('span.term-field', {}, this.ghost, this.inp)), this.chips)
     // One set of tools for page and terminal: always on screen, whichever of the two a small screen shows.

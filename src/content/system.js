@@ -11,12 +11,13 @@ export const SYSTEM = {
   'sys.nib.apply_ok': rotate(nib("Oh, that's solid. That's properly solid.", 'happy'), nib('I felt that in my handle.', 'happy'), nib("You wrote that. You wrote that and now it's *there*.", 'wonder')),
   'sys.nib.apply_gone': rotate(nib("And that's gone. The page didn't even raise its voice.", 'worried')),
   'sys.nib.apply_partial': rotate(nib("Some of it stuck. It'll remember which. So should we.", 'worried')),
-  // apply_no fits every answer that is not "yes"; apply_said_no only a plain "no".
-  'sys.nib.apply_no': rotate(nib("Nothing's changed. It moves for a whole *yes*, and for nothing less.", 'calm')),
+  // apply_said_no: a plain "no". apply_y: some other word. apply_no: nothing at all.
   'sys.nib.apply_said_no': rotate(nib('No is a perfectly good answer. Took someone I know years.', 'calm')),
-  // validate_fail fits every error; fail_line only one that names a line.
-  'sys.nib.fail_line': rotate(nib("It's not cross. It's telling you which line.", 'calm')),
-  'sys.nib.validate_fail': rotate(nib("It's not cross. It's telling you what it needs.", 'calm'), nib("Something in there doesn't mean what you meant.", 'worried'), nib('Idony used to swear at this bit. Creatively.', 'happy')),
+  'sys.nib.apply_y': rotate(nib("It wants the whole word. All three letters. It's formal like that.", 'calm')),
+  'sys.nib.apply_no': rotate(nib("Nothing's changed. It moves for a whole *yes*, and for nothing less.", 'calm')),
+  // fail_line: the error names a line. error_noline: it does not.
+  'sys.nib.fail_line': rotate(nib("It's not cross. It's telling you which line.", 'calm'), nib("Something in there doesn't mean what you meant.", 'worried'), nib('Idony used to swear at this bit. Creatively.', 'happy')),
+  'sys.nib.error_noline': rotate(nib("It's not cross. It's telling you what it went looking for.", 'calm')),
   'sys.nib.validate_ok': rotate(nib("It reads. Whether it's wise is another matter.", 'calm')),
   'sys.nib.locked': rotate(nib("Someone's got the pen. We wait, or we go and find them.", 'worried')),
   'sys.nib.fall': rotate(nib("We'll call that a survey.", 'happy'), nib("The bottom's still there, then. Good to know.", 'calm')),

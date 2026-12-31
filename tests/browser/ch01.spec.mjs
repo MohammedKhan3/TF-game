@@ -1,8 +1,11 @@
 // Chapter 1, played in real time. The hands that play it are in journey.mjs.
-import { chapterOne, hands, toGorge } from './journey.mjs'
+import { chapterOne, hands } from './journey.mjs'
+
+/** At the gorge with coat and slate, without the walk. */
+async function atGorge(t, k) { await t.load(); await k.awake(); await t.page.evaluate(() => { const w = window.__game.game.world; w.setFlag('coat'); w.setFlag('slate') }); await t.teleport(37, 20); await t.step(300); await k.settle() }
 
 export default test => {
-  test('a new player can play chapter 1 from New Game to its end with keys alone', { limit: 480_000 }, t => chapterOne(t))
+  test('a new player can play chapter 1 from New Game to its end with keys alone', { limit: 480_000, rate: 1, sharp: true }, t => chapterOne(t))
 
   test('with the slate open every hologram stays in the free strip above it', async t => {
     const { page, state, step, type, assert } = t
@@ -31,7 +34,7 @@ export default test => {
   test('a player who stands still is offered hints, and each says a little more', async t => {
     const { page, state, step, until, assert } = t
     const k = hands(t)
-    await toGorge(t, k)
+    await atGorge(t, k)
     await page.evaluate(() => { window.__game.game.director.hints.quiet += 95 }) // an idle minute and a half
     await until(s => s.hintReady, { why: 'Nib to have a thought' })
     const heard = []
@@ -43,7 +46,7 @@ export default test => {
   test('the page can be put back as it was found', async t => {
     const { page, state, step, assert } = t
     const k = hands(t)
-    await toGorge(t, k)
+    await atGorge(t, k)
     await k.openSlate()
     await page.keyboard.press('Control+a'); await page.keyboard.press('Delete')
     assert.equal(await k.text(), '')

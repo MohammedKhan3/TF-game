@@ -107,5 +107,5 @@ test('P1: the page of differences names every disclosed difference', () => {
     assert.ok(d.body.split(/\s+/).length <= 50, `${d.title} is too long`)
   }
   const all = DIFFERENCES.map(d => `${d.title} ${d.body}`).join('\n')
-  for (const word of ['no reset', 'invented', 'downloaded', 'hashes', 'minutes', 'any order', 'not supported in this simulator', '16 digits', 'zero', 'first one', 'twice', '-auto-approve', 'may be incomplete', 'destroy -target', 'Help texts', 'credentials']) assert.ok(all.includes(word), word)
+  for (const word of ['no reset', 'invented', 'downloaded', 'hashes', 'minutes', 'any order', 'not supported in this simulator', '16 digits', 'zero', 'first one', 'twice', 'Help texts', 'credentials']) assert.ok(all.includes(word), word)
 })

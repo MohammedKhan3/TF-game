@@ -156,7 +156,7 @@ export class Game {
       if (c) { w.checkpoint = c; w.player.place(c.x, c.y); w.nib.place(c.x - 40, c.y - 60) }
     }
     w.gather()
-    this.stats = saved?.stats ?? { seconds: 0, plans: 0, applies: 0, falls: 0, hints: 0 }
+    this.stats = saved?.stats ?? { seconds: 0, plans: 0, applies: 0, falls: 0, hints: 0, sinceFail: 0 }
     this.found = saved?.fragments ?? []
     this.applySettings(true)
     w.dress()
@@ -280,7 +280,7 @@ export class Game {
     this.save()
   }
   exec(text) { if (this.busy) return; const r = this.ws.run(text); this.handle(r) }
-  answer(text) { const kind = this.ui.slate.awaiting?.kind; const r = this.ws.answer(text); if (kind === 'approve' && text.trim() !== 'yes') r.cancelled = true; this.handle(r) }
+  answer(text) { const kind = this.ui.slate.awaiting?.kind; const r = this.ws.answer(text); if (kind === 'approve' && text.trim() !== 'yes') { r.cancelled = true; r.declined = text.trim().toLowerCase() === 'no'; r.blank = !text.trim() } this.handle(r) }
   afterCancel() { this.world.clearPlan(); this.ui.plan(null) }
   /** Shows a simulator result: text, marks, holograms, then the animated apply. */
   handle(r) {
@@ -341,7 +341,7 @@ export class Game {
     this.ui.slate.refresh()
     const at = r.diagnostics.find(d => d.file && d.line && this.ws.files[d.file] !== undefined)
     if (r.cancelled) r.plan ??= this.asked
-    this.lastRun = { cmd: r.command, ok: r.ok, where: at ? { file: at.file, line: at.line } : null, summaries: r.diagnostics.map(d => d.summary), plan: r.plan ?? null, steps: r.steps ?? null, cancelled: !!r.cancelled, chapter: this.level.id, ws: this.activeWs }
+    this.lastRun = { cmd: r.command, ok: r.ok, where: at ? { file: at.file, line: at.line } : null, summaries: r.diagnostics.map(d => d.summary), details: r.diagnostics.map(d => d.detail ?? ''), plan: r.plan ?? null, steps: r.steps ?? null, cancelled: !!r.cancelled, chapter: this.level.id, ws: this.activeWs }
     this.mastery.record(r)
     const had = this.director.solved.size
     this.director.check()
@@ -360,10 +360,10 @@ export class Game {
     this.remarked = this.time
     const p = r.plan
     const say = id => d.speak(id)
-    if (r.cancelled) return say('sys.nib.apply_no')
+    if (r.cancelled) return say(r.declined ? 'sys.nib.apply_said_no' : r.blank ? 'sys.nib.apply_no' : 'sys.nib.apply_y')
     if (r.diagnostics.some(x => /state lock/.test(x.summary))) return say('sys.nib.locked')
     if (!r.ok && r.steps?.length) return say('sys.nib.apply_partial')
-    if (!r.ok) return this.stats.sinceFail++ % 2 ? null : say('sys.nib.validate_fail')
+    if (!r.ok) { const n = this.stats.sinceFail = (this.stats.sinceFail ?? 0) + 1; return n % 2 ? say(r.diagnostics.some(x => x.line) ? 'sys.nib.fail_line' : 'sys.nib.error_noline') : null }
     if (r.steps?.length) return say(r.steps.some(s => s.action !== 'delete') ? 'sys.nib.apply_ok' : 'sys.nib.apply_gone')
     if (cmd === 'validate') return say('sys.nib.validate_ok')
     if (!p || r.prompt) return null
@@ -389,7 +389,7 @@ export class Game {
     if (!fresh.length) return
     this.profile.journal.push(...fresh)
     // The journal keeps the course vocabulary to itself; over the world it is only news that there is more to read.
-    this.ui.toast(fresh.length > 1 ? 'Some new pages' : 'A new page', 'journal', 'In the journal')
+    this.ui.toast('The journal has new pages.', 'journal', 'Journal')
   }
   achieve(id) { if (this.profile.achievements.includes(id)) return; this.profile.achievements.push(id); const a = { ...ACHIEVEMENTS, ...this.level.achievements }[id]; this.audio.play('achievement'); this.ui.toast(a?.title ?? id, 'star', a?.text ?? 'Achievement'); this.save() }
   hint() { if (this.mode !== 'play' || this.cinematic || this.ui.dialogue.active) return; const h = this.director.hint(); if (h?.hint) this.stats.hints = (this.stats.hints ?? 0) + 1; this.ui.tutor.done('hint') }
@@ -451,7 +451,7 @@ export class Game {
   frame(now) {
     requestAnimationFrame(t => this.frame(t))
     if (this.manual) return
-    const dt = clamp((now - this.stamp) / 1000, 0, 0.1)
+    const dt = clamp((now - this.stamp) / 1000, 0, 0.1) * (this.rate ?? 1) // rate: tests may run the clock faster
     this.stamp = now
     this.tick(dt)
     this.perf.frames++
@@ -463,7 +463,7 @@ export class Game {
    * drawing; `perf.fps` also sees the browser's own work. A step up that did not hold is not tried again for a while.
    */
   adapt() {
-    if (document.hidden) return
+    if (document.hidden || this.fixed) return
     const steps = [1, 0.86, 0.72, 0.6, 0.5]
     this.step ??= 0
     this.calm = this.perf.fps >= 57 && this.perf.draw < 10 ? (this.calm ?? 0) + 1 : 0

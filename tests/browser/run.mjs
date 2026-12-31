@@ -1,10 +1,14 @@
-// Browser tests: node tests/browser/run.mjs [filter] [--dist]
+// Browser tests: node tests/browser/run.mjs [filter ...] [--jobs=4]
+// A filter is part of "file > test name"; several mean any of them.
 // Starts the game on a local server and runs every *.spec.mjs in this folder. A spec exports default (test, tools) => void and
 // registers test(name, async ({page, ...helpers}) => {...}). Each test has its own browser context. Page errors, console errors
-// and requests to other hosts fail the test. Screenshots go to tests/browser/out (not committed).
+// and requests to other hosts fail the test. Tests run side by side, each worker with a browser of its own, the longest first.
+// Options of a test: context (Playwright), limit (ms), rate (speed of the game's clock, 3 unless said otherwise; 1 is real time),
+// sharp (keep full canvas resolution; else it is lowered, because four software renderers share the machine). Screenshots go to tests/browser/out (not committed).
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
 import { mkdir, readdir } from 'node:fs/promises'
+import { cpus } from 'node:os'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { serve } from '../../tools/serve.mjs'
@@ -12,7 +16,10 @@ import { serve } from '../../tools/serve.mjs'
 const here = fileURLToPath(new URL('.', import.meta.url))
 const out = `${here}out`
 const LIMIT = 90_000
-const filter = process.argv.slice(2).find(a => !a.startsWith('--')) ?? ''
+const args = process.argv.slice(2)
+const filters = args.filter(a => !a.startsWith('--'))
+const JOBS = Number(args.find(a => a.startsWith('--jobs='))?.slice(7) ?? Math.min(4, Math.max(1, cpus().length)))
+const RATE = 3
 
 function playwright() {
   for (const base of [import.meta.url, `${execSync('npm root -g').toString().trim()}/`]) { try { return createRequire(base)('playwright') } catch { /* try the next place */ } }
@@ -21,7 +28,6 @@ function playwright() {
 const { chromium, devices } = playwright()
 await mkdir(out, { recursive: true })
 const { server, url } = await serve(0)
-const browser = await chromium.launch()
 
 /**
  * Runs in every page. Twice a second it walks the game's state for numbers that are not finite, and checks that the clock moves
@@ -46,13 +52,28 @@ function watchdog() {
 }
 
 /** What a test receives. Key presses are real and so is time, unless a test asks for `load({ manual: true })`: then step() runs it. */
-function helpers(page) {
+function helpers(page, { rate = RATE, sharp = false } = {}) {
   const state = () => page.evaluate(() => window.__game.state())
   let manual = false
-  const step = ms => (manual ? page.evaluate(n => window.__game.step(n), ms) : page.waitForTimeout(ms))
+  // Waits on the game's own clock: a busy machine makes a test slower, not different. A page that shows no moving game falls back to the wall clock.
+  const step = async ms => {
+    if (manual) return page.evaluate(n => window.__game.step(n), ms)
+    const wait = page.evaluate(n => new Promise(done => {
+      const g = window.__game?.game
+      const until = performance.now() + n * 5 + 1000
+      if (!g || g.manual) { setTimeout(done, n); return }
+      const goal = g.time + n / 1000
+      const look = () => (g.time >= goal || performance.now() > until ? done() : setTimeout(look, 4))
+      look()
+    }), ms)
+    return wait.catch(e => { if (/context was destroyed|navigation/i.test(e.message)) return page.waitForTimeout(ms); throw e })
+  }
+  const tune = () => page.evaluate(([r, s]) => { const g = window.__game.game; g.rate = r; if (!s) { g.fixed = true; g.quality = 0.5; g.resize() } }, [rate, sharp])
   const h = {
     page, state, step, url, assert,
-    async load({ manual: m = false, path = '', at = url + path } = {}) { manual = m; await page.goto(at, { timeout: 20_000 }); await page.waitForFunction(() => window.__game, null, { timeout: 20_000 }); if (manual) await page.evaluate(() => window.__game.manual(true)) },
+    /** After a page load: waits for the game and sets its clock. */
+    async ready() { await page.waitForFunction(() => window.__game, null, { timeout: 20_000 }); await tune() },
+    async load({ manual: m = false, path = '', at = url + path } = {}) { manual = m; await page.goto(at, { timeout: 20_000 }); await h.ready(); if (manual) await page.evaluate(() => window.__game.manual(true)) },
     /** Opens a level and closes its opening talk with real presses. */
     async play(id = 'sandbox', { talk = true } = {}) { await page.evaluate(i => window.__game.start(i), id); await step(2600); if (talk) await h.skipTalk() },
     async skipTalk() { for (let i = 0; i < 40 && (await state()).dialogue; i++) { await page.keyboard.press('Enter'); await step(120) } await step(200) },
@@ -68,41 +89,56 @@ function helpers(page) {
   return h
 }
 
+/** Every test of every spec, filtered; the ones that may take longest come first. */
+const tests = []
+for (const file of (await readdir(here)).filter(f => f.endsWith('.spec.mjs')).sort()) {
+  const register = (name, a, b) => { const title = `${file.replace('.spec.mjs', '')} > ${name}`; if (!filters.length || filters.some(f => title.includes(f))) tests.push(b ? { title, opts: a, fn: b } : { title, opts: {}, fn: a }) }
+  ;(await import(new URL(file, import.meta.url))).default(register, { devices, url })
+}
+const limitOf = t => t.opts.limit ?? LIMIT
+tests.sort((a, b) => limitOf(b) - limitOf(a))
+
 let pass = 0
 const failed = []
 const started = Date.now()
-for (const file of (await readdir(here)).filter(f => f.endsWith('.spec.mjs')).sort()) {
-  const tests = []
-  const register = (name, a, b) => tests.push(b ? { name, opts: a, fn: b } : { name, opts: {}, fn: a })
-  ;(await import(new URL(file, import.meta.url))).default(register, { devices, url })
-  for (const { name, opts, fn } of tests) {
-    const title = `${file.replace('.spec.mjs', '')} > ${name}`
-    if (!title.includes(filter)) continue
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opts.context })
+async function runOne(browser, { title, opts, fn, ...t }) {
+  const limit = limitOf({ opts, ...t })
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...opts.context })
+  const problems = []
+  const t0 = Date.now()
+  let timer
+  let page
+  try {
     await ctx.addInitScript(watchdog)
-    const page = await ctx.newPage()
-    page.setDefaultTimeout(10_000)
-    const problems = []
+    page = await ctx.newPage()
+    page.setDefaultTimeout(15_000)
     page.on('pageerror', e => problems.push(`page error: ${e.stack ?? e.message}`))
     page.on('console', m => { if (['error', 'warning'].includes(m.type())) problems.push(`console ${m.type()}: ${m.text()}`) })
     page.on('request', r => { if (!r.url().startsWith(url) && !/^(data|blob|file|about):/.test(r.url())) problems.push(`outside request: ${r.url()}`) })
-    const t0 = Date.now()
-    let timer
-    try {
-      await Promise.race([fn(helpers(page)), new Promise((_, no) => { timer = setTimeout(() => no(new Error(`test took longer than ${(opts.limit ?? LIMIT) / 1000} s`)), opts.limit ?? LIMIT) })])
-      if (problems.length) throw new Error(problems.join('\n'))
-      pass++
-      console.log(`ok   ${title} (${Date.now() - t0} ms)`)
-    } catch (e) {
-      failed.push(title)
-      console.log(`FAIL ${title}\n${[e.stack ?? e, ...problems].join('\n').replace(/^/gm, '     ')}`)
-      await page.screenshot({ path: `${out}/FAIL-${title.replace(/[^\w]+/g, '-')}.png` }).catch(() => {})
-    }
-    clearTimeout(timer)
-    await ctx.close()
+    const run = fn(helpers(page, opts))
+    run.catch(() => {}) // after a timeout nobody listens any more
+    await Promise.race([run, new Promise((_, no) => { timer = setTimeout(() => no(new Error(`test took longer than ${limit / 1000} s`)), limit) })])
+    if (problems.length) throw new Error(problems.join('\n'))
+    pass++
+    console.log(`ok   ${title} (${((Date.now() - t0) / 1000).toFixed(1)} s)`)
+  } catch (e) {
+    failed.push(title)
+    console.log(`FAIL ${title}\n${[e.stack ?? e, ...problems].join('\n').replace(/^/gm, '     ')}`)
+    await page?.screenshot({ path: `${out}/FAIL-${title.replace(/[^\w]+/g, '-')}.png`, timeout: 5000 }).catch(() => {})
   }
+  clearTimeout(timer)
+  await ctx.close().catch(() => {})
 }
-await browser.close()
+async function worker() {
+  let browser = null
+  while (tests.length) {
+    const t = tests.shift()
+    if (!browser?.isConnected()) browser = await chromium.launch()
+    await runOne(browser, t)
+  }
+  await browser?.close().catch(() => {})
+}
+await Promise.all(Array.from({ length: Math.min(JOBS, tests.length) }, worker))
 server.close()
-console.log(`\n${pass} passed, ${failed.length} failed (${((Date.now() - started) / 1000).toFixed(0)} s)`)
-process.exitCode = failed.length || !pass ? 1 : 0
+console.log(`\n${pass} passed, ${failed.length} failed (${((Date.now() - started) / 1000).toFixed(0)} s, ${JOBS} at a time)${failed.length ? `\n${failed.map(f => `  ${f}`).join('\n')}` : ''}`)
+process.exit(failed.length || !pass ? 1 : 0)
