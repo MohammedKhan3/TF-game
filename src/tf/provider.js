@@ -69,7 +69,7 @@ const terraformData = {
   attrs: {
     id: { type: 'string', computed: true, readOnly: true },
     input: { type: 'dynamic' },
-    output: { type: 'dynamic', computed: true, recomputeOn: ['input'] },
+    output: { type: 'dynamic', computed: true, readOnly: true, recomputeOn: ['input'] },
     triggers_replace: { type: 'dynamic', forceNew: true, quiet: true },
   },
   // Present in the value of the whole object, but not in the plan of the resource itself.

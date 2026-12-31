@@ -123,7 +123,7 @@ const chapter = {
   puzzles: {
     level: { zone: 'north', solved: [
       ['quest', null], ['mood', 'happy'], ['frame', [10, 6, 106, 22], 3], ['say', 'ch7.companion.level_ok'],
-      then((c, g) => { const b = book(c.session); if (b.asked === 4 && !c.flags['ch7.fell'] && !fell(c.last)) g.achieve('standing'); return b.asked >= 2 ? [{ bark: 'ch7.companion.fixed' }] : [] }), ['beat', 1.6], ['quest', 'Each tower must tell the next where it is.'],
+      then((c, g) => { const b = book(c.session); if (b.asked === 4 && !c.flags['ch7.fell'] && !fell(c.last)) g.achieve('standing'); return b.asked === 4 && mended(c.session) === 4 ? [{ bark: 'ch7.companion.fixed' }] : [] }), ['beat', 1.6], ['quest', 'Each tower must tell the next where it is.'],
     ] },
     road: { zone: 'south', solved: [['quest', null], ['mood', 'wonder'], ['sfx', 'thud'], ['frame', [20, 6, 98, 20], 2.8], ['say', 'ch7.companion.road_ok'], ['beat', 1.4], ['quest', 'Up a ladder, and along the high road.']] },
     next: { zone: 'terrace', solved: [
@@ -160,7 +160,7 @@ const chapter = {
     'ch7.tube.plain': { rotate: [tube('The slate dock is beside the north tower.'), tube('Please use the stairs. No. There are no stairs. Use the ladder.'), tube('I had the hedges measured.'), tube('Is that lantern speaking? It is not entered under *speaking*.')] },
     'ch7.nib.empty': [nib('Nobody. Just the wind, being the same wind.', 'sad')],
     'ch7.nib.same': [nib('That was a nice thing to say, and I hated it.', 'worried')],
-    'ch7.companion.map': [nib('YOU ARE HERE. And here. And here, and here. I need to sit down.', 'worried')],
+    'ch7.companion.map': [nib('YOU ARE HERE. And here. And here, and here. *Pick* one.', 'worried')],
     'ch7.companion.plinth': [nib('Same stone, different steps. The ground never read the drawing.', 'calm')],
     'ch7.companion.wings': [nib("We've been here. No, we haven't. I miss the mine.", 'worried')],
     'ch7.nib.third': [nib("If there's a hedge round this corner, I'm going to scream. ...There's a hedge.", 'worried')],
@@ -179,7 +179,7 @@ const chapter = {
     'ch7.nib.crack': [nib("There's the crack again. Same place, four times. It's in the *drawing*.", 'worried')],
     'ch7.nib.tall': [nib("The south one's gone right past the road. There's a *door* up there.", 'wonder')],
     'ch7.companion.level_ok': [nib('Four tops, one line. You could roll an egg along that.', 'happy')],
-    'ch7.companion.fixed': [nib("Mend it once and it's mended everywhere. Somebody tell people.", 'happy')],
+    'ch7.companion.fixed': [nib("That crack's gone. And that one. And *that* one. We only mended a drawing. Somebody tell people.", 'happy')],
     'ch7.companion.portraits': [nib("Two brothers. One's finished.", 'calm'), nib('The other one stops at the collar.', 'sad')],
     'ch7.companion.road_in': [nib("A gate wants to know what's on each side of it. Sensible. I would.", 'calm')],
     'ch7.companion.road_fail': [nib("The tower knows its own name. It just isn't *telling* anyone.", 'calm')],
@@ -198,8 +198,8 @@ const chapter = {
     'ch7.companion.letter': [nib('Thirty-seven over. The ones she *removed*.', 'worried'), nib("So those never... No. Keep walking. I can't think and hover.", 'alert')],
     'ch7.thole.face': [thole('At last. Idony, I owe you...'), thole("No. Forgive me. You're not her. You are nothing like her.")],
     'ch7.companion.face': [nib("No. They're not. I've been meaning to bring that up.", 'worried')],
-    'ch7.thole.record': [thole('I resumed it at dusk. I had a dinner. I did not read the plan.'), thole('Fourteen to nine. One line. It was *right there*.')],
-    'ch7.thole.knows': [thole('You have been in my case. Then you have seen the blank.'), thole('Fourteen to nine. One line. It was *right there*.')],
+    'ch7.thole.record': [thole('I resumed it at dusk. I had a dinner. I did not read the plan.'), thole('It took the Weir from fourteen to nine. The lake stood at twelve.')],
+    'ch7.thole.knows': [thole('You have seen the blank, then. I had a dinner. I did not read it.'), thole('It took the Weir from fourteen to nine. The lake stood at twelve.')],
     'ch7.thole.blame': [thole('They said "storm", and I let them. Then "Idony", and I let them.')],
     'ch7.thole.shelf': [thole('Take what is hers. She drew it, and I only kept it.'), thole('There is a book beside it I have never opened. I know which year it is.')],
     'ch7.thole.again': [thole('I owe Miss Rusk a lamp. I find I cannot get past that one, either.')],

@@ -113,9 +113,10 @@ defineStructure('reach_settlement', {
     // The beacon, on a mast of many woods
     const bx = x0 + 14.6 * T; g.strokeStyle = '#1a140f'; g.lineWidth = 9; line(g, bx, e.y - 120, bx, e.y - 300); g.strokeStyle = '#8a6a48'; g.lineWidth = 5; line(g, bx, e.y - 120, bx, e.y - 300); g.strokeStyle = '#c9b089'; g.lineWidth = 1.6; for (const y of [150, 196, 240, 280]) line(g, bx - 5, e.y - y, bx + 5, e.y - y - 4); g.fillStyle = '#5b4030'; g.fillRect(bx - 22, e.y - 304, 44, 6)
   },
-  live(g, e, s, th, geo, t) { if (!e.core) return; const [x, y] = BEACON; g.save(); g.globalCompositeOperation = 'lighter'; glow(g, x, y, 90 + Math.sin(t * 2.1) * 5, '#ffcf7a', 0.9); const a = Math.PI + 0.09 + Math.sin(t * 0.3) * 0.02; g.fillStyle = radial(g, x, y, 900, [alpha('#ffe2a0', 0.32), alpha('#ffcf7a', 0.1), alpha('#ffcf7a', 0)]); poly(g, [[x, y - 9], [x + Math.cos(a - 0.08) * 900, y + Math.sin(a - 0.08) * 900], [x + Math.cos(a + 0.08) * 900, y + Math.sin(a + 0.08) * 900], [x, y + 9]]); g.fill(); g.restore(); g.fillStyle = '#fff6dc'; dot(g, x, y, 11); g.strokeStyle = '#5b4030'; g.lineWidth = 3; g.strokeRect(x - 13, y - 15, 26, 28) },
+  live() {}, // the lamp on the mast is somebody's to light: `beacon` in toys/core.js
 })
 export const TOWN_AT = 82.1
+/** The lamp at the top of its mast, in pixels. */
 export const BEACON = [(TOWN_AT - 9.5 + 14.6) * T, 51 * T - 318]
 
 // ---------------------------------------------------------------- props

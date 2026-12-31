@@ -78,6 +78,7 @@ export default {
         { name: 'fragment as found', files: mine(main, drain(FEED), deep, lift()), run: [APPLY], expect: /ShaftFlooded/ },
         { name: 'applied twice: it stands, on a slack cable', files: mine(main, drain(FEED), deep, lift()), run: [APPLY, APPLY], expect: /1 added/ },
         { name: 'each waits for the other', files: mine(main, drain(FEED), deep.replace(/}\n$/, '\n  depends_on = [reach_lift.cage]\n}\n'), lift('"main-shaft"', BY_NAME)), run: ['terraform plan'], expect: /Cycle:/ },
+        { name: 'waiting for an id: only whole objects can be waited for', files: mine(main, drain(FEED), deep, lift('"main-shaft"', '\n  depends_on = [reach_pump.deep.id]\n')), run: ['terraform validate', APPLY], expect: /Invalid depends_on reference[\s\S]*to a whole object/ },
         { name: 'waiting for the wrong pump', files: mine(main, drain(FEED), deep, lift('"main-shaft"', '\n  depends_on = [reach_pump.drain]\n')), run: [APPLY], expect: /ShaftFlooded/ },
       ],
     },

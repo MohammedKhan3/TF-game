@@ -2,9 +2,10 @@
 import { collect, err, fail, TfError, warn } from './diag.js'
 import { traversals } from './eval.js'
 import { parseRef, resKey } from './refs.js'
-import { Evaluator, memo, sensitiveOutput, silent } from './evaluator.js'
+import { Evaluator, importId, importTarget, memo, sensitiveOutput, silent } from './evaluator.js'
 import { wholeObject } from './provider.js'
-import { resourceClosure } from './graph.js'
+import { findCycles, resourceClosure } from './graph.js'
+import { providerSource } from './config.js'
 import { clone, compareInst, configAddr, covers, hashHex, instAddr, keyText, parseAddress } from './store.js'
 import { deepKnown, deepSens, deepUnmark, equal, fromJS, markPaths, nul, object, paths, toJS, tuple, typeJSON, typeFromJSON, unknown } from './types.js'
 
@@ -70,10 +71,15 @@ function ignored(name, prior, conf, ignore, dynamic) {
 }
 
 // --- moves -----------------------------------------------------------------------------------------------------
-/** Applies `moved` blocks and implicit count moves to the instance map. Returns {insts, moved: Map newAddr -> oldAddr}. */
+const moveStatements = root => [...root.walk()].flatMap(m => m.moved.map(s => ({ ...s, m })))
+/** Is the end of a move a single instance rather than a whole resource or module? One key on either side is enough. */
+const byInstance = s => [s.start, s.end].some(e => (e.moduleOnly ? e.callKey : e.key) !== undefined)
+
+/** Applies `moved` blocks and implicit count moves to the instance map. Returns {insts, moved: Map newAddr -> oldAddr, blocked}. */
 export function applyMoves(insts, root, diags) {
   const moved = new Map()
-  const cur = new Map(insts)
+  const blocked = new Map()
+  let cur = new Map(insts)
   const rename = (old, addr) => {
     const inst = cur.get(old)
     cur.delete(old)
@@ -83,29 +89,33 @@ export function applyMoves(insts, root, diags) {
     moved.set(addr, moved.get(old) ?? old)
     moved.delete(old)
   }
-  const stmts = [...root.walk()].flatMap(m => m.moved.map(s => ({ ...s, m })))
-  for (const s of stmts) {
-    const f = configAddr(s.from)
-    if (f === s.from && s.m.resources.has(f) && configAddr(s.to) !== f) {
-      const b = s.m.resources.get(f).block.hdrRange
-      diags.push(err('Moved object still exists', `This statement declares a move from ${s.m.prefix}${s.from}, but that resource is still declared at ${b.file}:${b.start.line},${b.start.col}.\n\nChange your configuration so that this resource will be declared as ${s.m.prefix}${s.to} instead.`, s.block.hdrRange))
-    }
-  }
-  if (diags.some(d => d.severity === 'error')) return { insts: cur, moved }
+  const stmts = moveStatements(root)
+  // A move without an end is reported after the plan. Nothing is moved then.
+  if (moveCycles(stmts).length) return { insts: cur, moved, blocked }
   for (let round = 0; round <= stmts.length; round++) {
     for (const s of stmts) {
+      const whole = !byInstance(s)
       for (const addr of [...cur.keys()]) {
+        if (!cur.has(addr)) continue
         const p = s.m.addr ? modulePrefix(addr, s.m) : ''
         if (p === null) continue
         const from = p + s.from
         const to = p + s.to
         if (addr !== from && !covers(from, addr)) continue
         const rest = addr.slice(from.length)
-        if (rest.startsWith('[') && /\]$/.test(to)) continue
+        if (rest.startsWith('[') && !whole) continue
         const target = to + rest
-        if (cur.has(target)) {
-          if (target !== addr) diags.push(warn('Unresolved resource instance address changes', `Terraform tried to adjust resource instance addresses in the prior state based on change information recorded in the configuration, but some adjustments did not succeed due to existing objects already at the intended addresses:\n  - ${addr} could not move to ${target}\n\nTerraform has planned to destroy these objects. If Terraform's proposed changes aren't appropriate, you must first resolve the conflicts using the "terraform state" subcommands and then create a new plan.`))
-          continue
+        if (target === addr) continue
+        const i = cur.get(addr)
+        // An object that is already there stays, together with everything that belongs to the same resource or module.
+        const taken = s.start.moduleOnly ? a => a.startsWith(`${target.slice(0, to.length + (/^\[[^\]]*\]/.exec(rest)?.[0].length ?? 0))}.`) : whole ? a => configAddr(a) === configAddr(to) && covers(to, a) : a => a === target
+        if ([...cur.keys()].some(a => taken(a) && !moved.has(a))) { blocked.set(s.start.moduleOnly ? i.module : whole ? from : addr, s.start.moduleOnly ? parseAddress(target).module : whole ? to : target); continue }
+        const type = s.end.type
+        if (type && type !== i.type) {
+          const res = [...root.walk()].find(m => m.addr === configAddr(parseAddress(target).module))?.resources.get(`${type}.${s.end.name}`)
+          const source = res && providerSource(res.mod, res.provider.name)
+          if (source) diags.push(err('Unsupported `moved` across resource types', `The provider "${source}" does not support moved operations across resource types and providers.`, s.block.hdrRange))
+          if (source) return { insts: cur, moved, blocked }
         }
         rename(addr, target)
       }
@@ -122,7 +132,70 @@ export function applyMoves(insts, root, diags) {
       }
     }
   }
-  return { insts: cur, moved }
+  return { insts: cur, moved, blocked }
+}
+export const blockedWarning = blocked => warn('Unresolved resource instance address changes', `Terraform tried to adjust resource instance addresses in the prior state based on change information recorded in the configuration, but some adjustments did not succeed due to existing objects already at the intended addresses:\n${[...blocked].map(([a, b]) => `  - ${a} could not move to ${b}`).join('\n')}\n\nTerraform has planned to destroy these objects. If Terraform's proposed changes aren't appropriate, you must first resolve the conflicts using the "terraform state" subcommands and then create a new plan.`)
+
+/** Statements that are chained in a circle. */
+function moveCycles(stmts) {
+  const wide = (s, e) => `${s.m.path.map(p => `module.${p}[*].`).join('')}${e.address}${byInstance(s) ? '' : '[*]'}`
+  const loose = (s, e) => s.m.prefix + configAddr(e.address)
+  // a needs b first when b leads to where a starts, or to something that contains it.
+  const needs = (a, b) => {
+    if (wide(a, a.start) === wide(b, b.end)) return true
+    const inside = (x, y) => x !== y && x.startsWith(`${y}.`)
+    return inside(loose(a, a.start), loose(b, b.end)) || inside(loose(a, a.end), loose(b, b.end)) || inside(loose(b, b.start), loose(a, a.start)) || inside(loose(b, b.end), loose(a, a.start))
+  }
+  const deps = new Map(stmts.map(s => [s, new Set(stmts.filter(o => o !== s && needs(s, o)))]))
+  return findCycles({ deps }).map(c => c.map(s => `  - ${s.block.hdrRange.file}:${s.block.hdrRange.start.line},${s.block.hdrRange.start.col}: ${wide(s, s.start)} → ${wide(s, s.end)}`).sort())
+}
+/** Checks `moved` blocks against what the plan found to be declared. Its errors replace those of the plan. */
+export function validateMoves(root, ev) {
+  const diags = []
+  const stmts = moveStatements(root)
+  if (!stmts.length) return diags
+  const all = [...ev.instances()]
+  const at = r => `${r.file}:${r.start.line},${r.start.col}`
+  const byFrom = new Map()
+  const byTo = new Map()
+  for (const s of stmts) {
+    const one = byInstance(s)
+    const [noun, short] = s.start.moduleOnly ? (one ? ['module instance', 'instance'] : ['module call', 'call']) : one ? ['resource instance', 'instance'] : ['resource', 'resource']
+    const no = (summary, detail) => diags.push(err(summary, detail, s.block.hdrRange))
+    for (const mi of all.filter(x => x.mod === s.m)) {
+      const [from, to] = [mi.prefix + s.from, mi.prefix + s.to]
+      if (from === to) { no('Redundant move statement', `This statement declares a move from ${from} to the same address, which is the same as not declaring this move at all.`); continue }
+      const decl = declared(ev, all, mi, s.start, one)
+      if (decl) no('Moved object still exists', `This statement declares a move from ${from}, but that ${noun} is still declared at ${at(decl)}.\n\nChange your configuration so that this ${short} will be declared as ${to} instead.`)
+      const f = byFrom.get(from)
+      if (!f) byFrom.set(from, { other: to, s })
+      else if (f.other !== to) no('Ambiguous move statements', `A statement at ${at(f.s.block.hdrRange)} declared that ${from} moved to ${f.other}, but this statement instead declares that it moved to ${to}.\n\nEach ${noun} can move to only one destination ${short}.`)
+      const t = byTo.get(to)
+      if (!t) byTo.set(to, { other: from, s })
+      else if (t.other !== from) no('Ambiguous move statements', `A statement at ${at(t.s.block.hdrRange)} declared that ${t.other} moved to ${to}, but this statement instead declares that ${from} moved there.\n\nEach ${noun} can have moved from only one source ${short}.`)
+    }
+  }
+  if (!diags.length) for (const c of moveCycles(stmts)) diags.push(err('Cyclic dependency in move statements', `The following chained move statements form a cycle, and so there is no final location to move objects to:\n${c.join('\n')}\n\nA chain of move statements must end with an address that doesn't appear in any other statements, and which typically also refers to an object still declared in the configuration.`))
+  return diags
+}
+/** Where the object at the start of a move is still declared, or null. */
+function declared(ev, all, mi, e, one) {
+  const steps = e.module ? e.module.match(/module\.[^.[]+(\[[^\]]*\])?/g) : []
+  if (e.moduleOnly) steps.pop()
+  const owner = all.find(x => x.path === [mi.path, ...steps].filter(Boolean).join('.'))
+  const o = e.moduleOnly ? owner?.mod.calls.get(e.module.split('.').at(-1).replace(/\[.*$/, '')) : owner?.mod.resources.get(`${e.mode === 'data' ? 'data.' : ''}${e.type}.${e.name}`)
+  if (!o) return null
+  if (!one) return o.block.hdrRange
+  const key = e.moduleOnly ? e.callKey : e.key
+  if (!(collect([], () => ev.expand(owner, o), []) ?? []).some(x => x.key === key)) return null
+  return (o.forEach ?? o.count)?.expr.range ?? o.block.hdrRange
+}
+/** With -target, both ends of every move must be covered. */
+export function targetedMoves(moved, targets) {
+  const out = [...moved].flatMap(([to, from]) => [from, to]).filter(a => !targets.some(t => covers(t, a)))
+  if (!out.length) return []
+  const list = [...new Set(out.map(a => ({ ...parseAddress(a), address: a })).sort(compareInst).map(p => p.address.slice(0, p.address.length - keyText(p.key).length)))]
+  return [err('Moved resource instances excluded by targeting', `Resource instances in your current state have moved to new addresses in the latest configuration. Terraform must include those resource instances while planning in order to ensure a correct result, but your -target=... options do not fully cover all of those resource instances.\n\nTo create a valid plan, either remove your -target=... options altogether or add the following additional target options:\n${list.map(a => `  -target=${JSON.stringify(a)}`).join('\n')}\n\nNote that adding these options may include further additional resource instances in your plan, in order to respect object dependencies.`)]
 }
 function modulePrefix(addr, mod) {
   let re = ''
@@ -201,18 +274,61 @@ export class Planner {
     return this.included.has(cfg) && !this.targets.some(t => covers(configAddr(t), cfg) && !covers(t, address))
   }
 
+  /** Finds the import blocks that matter: address -> {i, mi, res}. Their ids are worked out when the resource is planned. */
+  readImports() {
+    this.imports = new Map()
+    this.homeless = []
+    for (const mi of this.ev.instances()) {
+      for (const i of mi.mod.imports) {
+        const address = mi.prefix + i.to
+        const { res } = importTarget(mi.mod, i)
+        if (!res) this.homeless.push({ i, mi, address })
+        else if (!this.prior.has(address)) this.imports.set(address, { i, mi, res })
+      }
+    }
+  }
+  importErrors() {
+    for (const { i, mi, address } of this.homeless) {
+      if (this.included && !this.targets.some(t => covers(t, address))) continue
+      collect(this.diags, () => {
+        importId(this.ev, mi, i.id)
+        fail('Configuration for import target does not exist', `The configuration for the given import target ${address} does not exist. If you wish to automatically generate config for this resource, use the -generate-config-out option within terraform plan. Otherwise, make sure the target resource exists within your configuration. For example:\n\n  terraform plan -generate-config-out=generated.tf`, i.toExpr.range)
+      })
+    }
+  }
+  /** Import blocks whose instance does not exist, although the resource does: then none of its instances is planned. */
+  strayFor(res) {
+    for (const [address, m] of this.imports ?? []) {
+      if (m.res !== res) continue
+      const p = parseAddress(address)
+      const owner = [...this.ev.instances()].find(x => x.path === p.module)
+      if (owner && this.ev.expand(owner, res).some(r => r.key === p.key)) continue
+      fail('Configuration for import target does not exist', `The configuration for the given import ${address} does not exist. All target instances must have an associated configuration to be imported.`)
+    }
+  }
+
   run() {
+    this.readImports()
     for (const mi of this.ev.instances()) {
       for (const r of mi.mod.resources.values()) collect(this.diags, () => this.resource(mi, r))
     }
     this.orphans()
+    this.importErrors()
     this.checkReplace()
+    this.lateValidations()
     const outputs = this.outputs()
     // -target leaves check blocks out.
     if (!this.included) this.diags.push(...checkBlocks(this.ev))
     return { actions: [...this.actions.values()].sort((a, b) => compareInst(a, b)), outputs, diags: this.diags }
   }
 
+  /** Rules of root variables that look at more than variables are checked once the rest is planned. */
+  lateValidations() {
+    for (const v of this.root.variables.values()) {
+      const rules = v.validations.filter(beyondVars)
+      if (rules.length && this.vars.has(v.name) && !this.badVars?.has(v.name)) collect(this.diags, () => this.ev.checkVariable(v, this.vars.get(v.name), this.ev.rootInst, undefined, rules))
+    }
+  }
   /** Plans all instances of a resource (once) and returns its planned value. */
   resource(mi, res, ref) {
     if (!mi.planned) mi.planned = new Map()
@@ -223,7 +339,7 @@ export class Planner {
       if (!def) throw silent()
       const own = [...this.prior.keys()].filter(a => configAddr(a) === res.addr)
       let reps
-      try { reps = this.ev.expand(mi, res) } catch (e) { own.forEach(a => this.unread.add(a)); throw e }
+      try { reps = this.ev.expand(mi, res); if (this.imports?.size) this.strayFor(res) } catch (e) { own.forEach(a => this.unread.add(a)); throw e }
       const list = reps.map(({ key, rep }) => {
         const inst = { module: mi.path, mode: res.mode, type: res.type, name: res.name, key }
         const address = instAddr(inst)
@@ -254,11 +370,12 @@ export class Planner {
     try { conf = this.ev.config(mi, res, rep) } catch (e) { if (e instanceof TfError && !e.diags.length) this.unread.add(address); throw e }
     act.providerConfig = this.ev.providerConfig(mi, res)
     let prev = this.prior.get(address)
-    const imp = this.imports?.get(address)
+    const block = this.imports?.get(address)
+    const imp = block && importId(this.ev, block.mi, block.i.id)
     if (imp && !prev) prev = this.importObject(act, imp)
     const prior = prev ? valsOf(def, prev) : null
     const asked = this.replace.includes(address)
-    const trig = prior && lc.triggeredBy.some(t => this.triggered(mi, rep, t))
+    const trig = lc.triggeredBy.map(t => this.triggered(act, t)).some(x => x) && prior
     const force = !!prev && (prev.tainted || asked || trig)
     const p = planInstance(def, prior, conf, { ignore: lc.ignore, force })
     Object.assign(act, p, { before: prior, cbd: this.cbd.has(res.addr) })
@@ -279,14 +396,33 @@ export class Planner {
     this.diags.push(err('Instance cannot be destroyed', `Resource ${address} has lifecycle.prevent_destroy set, but the plan calls for this resource to be destroyed. To avoid this error and continue with the plan, either disable lifecycle.prevent_destroy or reduce the scope of the plan using the -target option.`, res.block.hdrRange))
   }
   /** Did a replace_triggered_by reference change in this plan? */
-  triggered(mi, rep, t) {
-    const [type, name] = [t.root, t.steps[0]?.name]
-    const res = mi.mod.resources.get(`${type}.${name}`)
-    if (!res) return false
-    this.resource(mi, res)
-    const key = t.steps[1]?.idx
-    const attr = t.steps.slice(1).find(s => s.name !== undefined)?.name
-    return [...this.actions.values()].some(a => a.res === res && a.mi === mi && (key === undefined || a.key === key) && a.action !== 'no-op' && (attr === undefined || a.action !== 'update' || !equal(a.before.get(attr), a.after.get(attr))))
+  triggered({ res: own, mi, rep, address }, t) {
+    const steps = t.steps.map(s => {
+      if (!s.expr) return s
+      const r = parseRef(s.expr.k === 'trav' ? s.expr : { root: '', steps: [] })
+      if (r.kind === 'count' && !rep.count) fail('Reference to "count" in non-counted context', 'The "count" object can only be used in "resource" blocks when the "count" argument is set.', s.expr.range)
+      if (r.kind === 'each' && !rep.each) fail('Reference to "each" in context without for_each', 'The "each" object can be used only in "resource" blocks when the "for_each" argument is set.', s.expr.range)
+      return { idx: r.kind === 'count' ? rep.count.v : rep.each.key.v }
+    })
+    const ref = parseRef({ ...t, steps })
+    const res = mi.mod.resources.get(resKey(ref))
+    const where = mi.path || 'the root module'
+    const nothing = () => fail(`no change found for ${mi.prefix}${resKey(ref)}${keyText(ref.key)} in ${where}`, '')
+    if (!res) fail('Reference to undeclared resource', `A resource ${resKey(ref)} has not been declared in ${where}`, t.range)
+    if (res === own) nothing()
+    const known = collect([], () => { this.resource(mi, res); return true })
+    if (!known) throw silent()
+    const { key } = ref
+    const rest = steps.slice(ref.used + (key === undefined ? 0 : 1))
+    const attr = rest.find(s => s.name !== undefined)?.name
+    const all = [...this.actions.values()].filter(a => a.res === res && a.mi === mi && (key === undefined || a.key === key))
+    if (!all.length && this.targeted(address)) nothing()
+    const same = a => {
+      let [x, y] = [a.before?.get(attr), a.after?.get(attr)]
+      for (const s of rest.slice(1)) { const k = s.name ?? s.idx; x = part(x, k); y = part(y, k) }
+      return x && y ? equal(x, y) : x === y
+    }
+    return all.some(a => a.action !== 'no-op' && (attr === undefined || a.action !== 'update' || !same(a)))
   }
   importObject(act, id) {
     const { def, address } = act
@@ -328,6 +464,12 @@ export class Planner {
     }
   }
   deleteReason(p, node) {
+    const from = this.moved.get(p.address)
+    const prev = from && from !== p.address ? { prevAddress: from } : {}
+    if (prev.prevAddress && !node && !this.implied?.has(p.address)) return { ...prev, reason: 'no_move_target', note: `because ${from} was moved to ${p.address}, which is not in configuration` }
+    return { ...prev, ...this.whyDeleted(p, node) }
+  }
+  whyDeleted(p, node) {
     if (!node) {
       return { reason: 'no_resource_config', note: `because ${p.type}.${p.name} is not in configuration` }
     }
@@ -395,3 +537,6 @@ function outputChange(name, prior, after, sensitive) {
   return { name, action, before, after: a, sensitive: !!(sensitive || prior?.sensitive) }
 }
 export const outputState = (v, sensitive) => ({ value: toJS(v), type: typeJSON(v.t), ...(sensitive ? { sensitive: true } : {}) })
+const part = (v, k) => (v?.v instanceof Map ? v.v.get(k) : Array.isArray(v?.v) ? v.v[k] : undefined)
+/** Does a validation rule look at anything but variables? */
+export const beyondVars = rule => traversals([...rule.body.attrs.values()].map(a => a.expr)).some(t => t.root !== 'var')

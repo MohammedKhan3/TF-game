@@ -69,7 +69,7 @@ export const NEXT_PAGE = `${needs(REACH).replace('terraform {\n', `terraform {
   backend "s3" {
     bucket       = "outpost"
     key          = "next/terraform.tfstate"
-    region       = "farrow"
+    region       = "eu-west-1"
     use_lockfile = true
   }
 

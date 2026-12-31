@@ -98,7 +98,7 @@ const chapter = {
     { id: 'trodden', rect: [7, 17, 3, 4], do: [['flag', 'trodden']] },
     { id: 'loft-in', rect: [61.5, 15, 5, 5], when: g => bridge(g)?.length > 12, do: [['bark', 'ch1.nib.loft_ok']] },
     { id: 'name', rect: [9, 17, 3, 4], do: [['say', 'ch1.companion.name']] },
-    { id: 'mug', rect: [16, 17, 5.4, 4], once: false, when: g => has(g, 'coat', 'slate') && !has(g, 'mug'), do: [['flag', 'mug'], (c, g) => g.director.speak('ch1.nib.mug', { keep: true })] },
+    { id: 'mug', rect: [16, 17, 5.4, 4], once: false, when: g => has(g, 'coat', 'slate') && !has(g, 'mug'), do: [['flag', 'mug'], (c, g) => g.director.speak('ch1.nib.mug', { keep: true, lasting: true })] },
     { id: 'door', rect: [19.4, 16, 2, 5], once: false, when: g => !has(g, 'coat', 'slate') && g.at.x > 18, do: [door] },
     { id: 'crate', rect: [23.6, 16, 2, 5], do: [['keys', 'jump']] },
     { id: 'gust', rect: [31, 15, 5, 6], do: [['keys', 'sail']] },

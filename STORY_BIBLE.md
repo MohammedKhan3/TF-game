@@ -231,7 +231,7 @@ A specific line beats a `_fail` line, and a `_fail` line beats a `sys.nib.*` lin
 - `cine.open.6` | Caption | The cursor stops. A hand in a pale shirt-sleeve moves on a cot. On the slate: `Apply complete!`, no count | Eleven years later, something finished.
 
 ### System reactions, any chapter
-- `sys.nib.plan_create` | Nib | Plan with creates | Look at that. It isn't there so beautifully. / Ghost first, bridge second. I like the manners.
+- `sys.nib.plan_create` | Nib | Plan with creates | Look at that. It isn't there so beautifully. / Ghost first, bridge second. I like to be warned.
 - `sys.nib.plan_change` | Nib | Plan with updates | Same thing, different shape. We should all be so lucky.
 - `sys.nib.plan_destroy` | Nib | Plan with destroys | Red. I don't love red. Are we standing on any of it? / Something's leaving. Make sure it's something you meant.
 - `sys.nib.plan_replace` | Nib | Plan with a replacement | Gone, then back. It won't be the same one, you know. / Whatever it picked up along the way won't come with it.
@@ -240,9 +240,9 @@ A specific line beats a `_fail` line, and a `_fail` line beats a `sys.nib.*` lin
 - `sys.nib.apply_ok` | Nib | Apply created or changed something | Oh, that's solid. That's properly solid. / I felt that in my handle. / You wrote that. You wrote that and now it's *there*.
 - `sys.nib.apply_gone` | Nib | Apply only destroyed things | And that's gone. The page didn't even raise its voice.
 - `sys.nib.apply_partial` | Nib | Apply fails midway | Some of it stuck. It'll remember which. So should we.
-- `sys.nib.apply_no` | Nib | Player answers `no` | No is a perfectly good answer. Took someone I know years.
+- `sys.nib.apply_no` | Nib | Player answers `no` | No is a perfectly good answer. / No is a perfectly good answer. Took someone I know years. *(this one only once `ch5.ottoline.no` or `ch5.ottoline.closes` has been said)*
 - `sys.nib.apply_y` | Nib | Any answer that is neither `yes` nor `no` | It wants the whole word. All three letters. It's formal like that.
-- `sys.nib.validate_fail` | Nib | Error with a line number | It's not cross. It's telling you which line. / Something in there doesn't mean what you meant. / Idony used to swear at this bit. Creatively.
+- `sys.nib.validate_fail` | Nib | Error with a line number | It's not cross. It's telling you which line. / Something in there doesn't mean what you meant. / Idony used to swear at this bit. Creatively. *(this one only after `ch6.companion.confess`: until then Nib says "she")*
 - `sys.nib.error_noline` | Nib | Error without a line number | It's not cross. It's telling you what it went looking for.
 - `sys.nib.validate_ok` | Nib | Validate succeeds | It reads. Whether it's wise is another matter.
 - `sys.nib.locked` | Nib | Lock error | Someone's got the pen. We wait, or we go and find them.
@@ -396,11 +396,14 @@ The line
 - `ch4.rusk.meet_again` | Rusk | Talked to again | Still here? Good. Hold this. No, other hand. Never mind.
 - `ch4.rusk.names` | Rusk | Lockers inspected | Tried numbers for people too. Got two resignations and a poem.
 - `ch4.rusk.row` | Rusk | Spot `line-post`; entry of `row` | One to eight. Number three's cracked, so pull three. Simple!
-- `ch4.rusk.shift` | Rusk | Count shift applied; first failure of `row` | Now four thinks it's three, and the last one's in the bin. / There was nothing *wrong* with the last one.
+- `ch4.rusk.last` | Rusk, Nib | First apply that puts out lamp 8 and leaves 3 | That took the *last* one. There was nothing wrong with the last one. / Three's still up there. Spitting.
+- `ch4.rusk.list` | Rusk | After `last`, or once `row` is solved if she has not shown it yet; the slate bows, and a list with three struck off is planned (only planned) on the real row | I struck three off a list, once. This is what it wanted to do.
+- `ch4.rusk.shift` | Rusk | Only while a plan on screen really shifts the row: hers, or the player's own. Brass numbers leave their hooks and hang one along; the last one falls | Four thinks it's three. Five thinks it's four. All down the line, and the last one's in the bin.
 - `ch4.companion.shift` | Nib | After shift | Nobody moved, and everyone's somebody else. I hate it.
 - `ch4.rusk.bell` | Rusk | Shift bell rings | That's the bell. Whatever's on the page, that's what you get. / Don't argue with it. I've tried.
 - `ch4.rusk.key` | Rusk | Key drops from lamp six | My key was on that! New lamp, no key. They never keep your *things*.
 - `ch4.rusk.row_ok` | Rusk | `row` solved | One gone and seven where I left them. Who taught you that? / Don't tell me. I'll want to hire them.
+- `ch4.rusk.row_new` | Rusk | Instead, if any lamp of the seven was hung anew on the way | Three's out and the rest are lit. That'll do me. / Some of those are new lamps on old hooks, mind. I knew the old ones.
 
 The hall
 - `ch4.rusk.names_in` | Rusk | Spot `hall-post`; entry of `names` | Four hooks, four people. They each want their own reach. Fussy, the lot.
@@ -426,12 +429,12 @@ The Correction (new; see Revision 2)
 - `ch4.companion.instruct` | Nib | After done | You said you didn't instruct any more!
 - `ch4.thole.instruct` | Thole | After Nib | That was not an instruction. It was a correction.
 - `ch4.rusk.gone` | Rusk | Quiet, with her back turned | It was lit. It was lit for as long as it takes to climb down a ladder.
-- `ch4.companion.book` | Nib | Slate next opened; entry of `again` | Our page never changed. He's got his own page, and the same book. / So whoever goes last, wins. That can't be how it's meant to work.
+- `ch4.companion.book` | Nib | Slate next opened; entry of `again` | Our page never changed. He's got his own page, and the same book. / I want to go last. Can we go last?
 - `ch4.rusk.again_ok` | Rusk | Tamsin's lamp lit again | TAMSIN. T, A, M. Write it *down*, you long streak of brass!
 - `ch4.thole.pause` | Thole | After four seconds of nothing | I know the name, Miss Rusk. / I shall leave the hall be, tonight.
 - `ch4.rusk.nail` | Rusk | She looks at the glass; it is blank | No T on it. Course not. It's a new one. / Hold the light, kettle. I've got a nail.
 - `ch4.companion.kettle` | Nib | After nail | ...I'll allow it. This once.
-- `ch4.rusk.end` | Rusk | Chapter end | One pen. That's what you want. One pen, and you take *turns* with it. / If you're off to the archive, take a cushion. She doesn't get up.
+- `ch4.rusk.end` | Rusk | Chapter end | He'll be back with his page. I'll be here with my nail. / If you're off to the archive, take a cushion. She doesn't get up.
 
 ### Ch5. Statekeeper's Library
 - `ch5.ottoline.meet` | Ottoline | First approach | Quietly, please. I am in the middle of something.
@@ -454,7 +457,8 @@ The Correction (new; see Revision 2)
 - `ch5.ottoline.no` | Ottoline | She answers the prompt | I thought "no" would mean I'd let them go. / It only means "not like this". Eleven years. How silly.
 - `ch5.ottoline.forced` | Ottoline | Player used force-unlock | You took the pen out of my hand. / You were within your rights. Do not make a habit of it.
 - `ch5.ottoline.closes` | Ottoline | Forced: she types `no` herself, at chapter end | It is asking nobody, now. I may as well answer.
-- `ch5.companion.stacks_ok` | Nib | `stacks` solved | So the stair was right and the page was wrong. And here the page was right. / How is anyone supposed to know? ...You go and look. Oh. *Oh.*
+- `ch5.companion.stacks_ok` | Nib | `stacks` solved | Last time the page was wrong. This time the page was right. / I'd like it to pick one.
+- `ch5.nib.archive` | Nib | Spot `stacks-post` | Its book's not here. It's in there, with everybody else's.
 - `ch5.ottoline.gap` | Ottoline | Empty 2208 slot inspected | One volume was never returned. I have drafted some very firm letters.
 - `ch5.ottoline.volume_in` | Ottoline | Spot `shelf-post`; entry of `volume` | 2209 is on the dark shelf. I have not been up there. I know what it is about.
 - `ch5.companion.volume_fail` | Nib | First failure of `volume` | Leave the others burning. We're adding one, not swapping.
@@ -478,6 +482,7 @@ The Correction (new; see Revision 2)
 - `ch6.rusk.drain_in` | Rusk | Spot `sump-post`; entry of `drain` | Pump wants a main. It's asking for one that went eleven years ago.
 - `ch6.rusk.drain_fail` | Rusk | First failure of `drain` | You built a lovely new pipe and then asked for the old one!
 - `ch6.companion.drain_ok` | Nib | `drain` solved | It said "that one there", so it waited for it. Good manners, for a pump.
+- `ch6.nib.slack` | Nib | After `ch6.rusk.slack`: a lift that does not wait for the pump | The cable's just hanging there. It's not holding on to anything.
 - `ch6.companion.ladder` | Nib | Hand-built ladder inspected | Still here. Nobody wrote it down, so nobody took it. / Unlisted. Like some lanterns.
 - `ch6.companion.cut` | Nib | Dry high-water line inspected | The water came to here. Then there wasn't any more *here*.
 - `ch6.companion.cage_in` | Nib | Spot `cage-post`; entry of `cage` | Lift and pump on one page, and neither's been introduced.
@@ -492,10 +497,11 @@ The Correction (new; see Revision 2)
 - `ch6.companion.scaffold_red` | Nib | Destroy plan includes the floor | Four red. Three over there, and one... under us. It's under *us*.
 - `ch6.rusk.scaffold_no` | Rusk | Player answers `no` to it | Good. You read it. You'd be amazed who doesn't.
 - `ch6.rusk.scaffold_fail` | Rusk | The floor went; first failure of `scaffold` | That was the floor! There's a ladder. Everyone uses the ladder once.
-- `ch6.rusk.destroy` | Rusk | `scaffold` solved | Top to bottom, and we're still standing. Lovely manners.
+- `ch6.rusk.destroy` | Rusk | `scaffold` solved | Top to bottom, and we're still standing. I'd have charged for that.
 - `ch6.rusk.brass` | Rusk | Etched record read | "Nobody is standing on any of it. I checked. Twice." / You don't check twice if you're wrecking the place.
 - `ch6.rusk.walked` | Rusk | After brass | Bridges went near end first. She was walking in front of it.
-- `ch6.companion.twice` | Nib | After that | That's in the log, at home. "I have counted twice." / I thought she meant the lamps.
+- `ch6.companion.twice` | Nib | After that | That's in the log, at home. "I have counted twice." / ...I thought she meant the lamps. / I watched her say yes to it. I've told everyone it was weather.
+- `ch6.companion.saw` | Nib | On the way out, only if the brass was not read: Nib owns up once, on every path | I watched her say yes to it. I've told everyone it was weather.
 - `ch6.companion.confess` | Nib | Lift ascending | I knew Idony. She said wait here and mind the slate. So I did. / There's another thing. I'll tell you at the top. / ...I'll tell you near the top.
 - `ch6.rusk.end` | Rusk | Chapter end | Mains full of lake, all running one way. So she took away the mains. / I'm still angry. I've just run out of people to aim it at.
 
@@ -503,7 +509,7 @@ The Correction (new; see Revision 2)
 The four wings
 - `ch7.thole.welcome` | Thole | Enters, by tube | You'll find it easy to navigate. Every wing is the same wing.
 - `ch7.thole.welcome_again` | Thole | Tube used again | I am on the terrace. There is no hurry. There is, in fact, no road.
-- `ch7.companion.map` | Nib | Spot `map` | YOU ARE HERE. And here. And here, and here. I need to sit down.
+- `ch7.companion.map` | Nib | Spot `map` | YOU ARE HERE. And here. And here, and here. *Pick* one.
 - `ch7.companion.plinth` | Nib | Spot `plinth` | Same stone, different steps. The ground never read the drawing.
 - `ch7.companion.wings` | Nib | Second wing | We've been here. No, we haven't. I miss the mine.
 - `ch7.companion.level_in` | Nib | Spot `court-post`; entry of `level` | Four towers, all meant to meet up there. They've been missing each other for years.
@@ -513,7 +519,7 @@ The four wings
 - `ch7.companion.yawn` | Nib | Third tower mended by hand | One more after this. Unless anyone's got a better idea. No? Fine.
 - `ch7.companion.module` | Nib | Module called twice | One drawing, and you just keep *asking* it. Cheeky.
 - `ch7.companion.level_ok` | Nib | `level` solved | Four tops, one line. You could roll an egg along that.
-- `ch7.companion.fixed` | Nib | Module corrected | Mend it once and it's mended everywhere. Somebody tell people.
+- `ch7.companion.fixed` | Nib | The drawing corrected and all of its towers mended with it | That crack's gone. And that one. And *that* one. We only mended a drawing. Somebody tell people.
 - `ch7.companion.portraits` | Nib | Spot `portraits` | Two brothers. One's finished. / The other one stops at the collar.
 - `ch7.companion.road_in` | Nib | Spot `gate-card`; entry of `road` | A gate wants to know what's on each side of it. Sensible. I would.
 - `ch7.companion.road_fail` | Nib | First failure of `road` | The tower knows its own name. It just isn't *telling* anyone.
@@ -527,8 +533,8 @@ On the high road
 The terrace
 - `ch7.thole.face` | Thole | Meets the player in person | At last. Idony, I owe you... / No. Forgive me. You're not her. You are nothing like her.
 - `ch7.companion.face` | Nib | After face | No. They're not. I've been meaning to bring that up.
-- `ch7.thole.record` | Thole | After face, main path | I resumed it at dusk. I had a dinner. I did not read the plan. / Fourteen to nine. One line. It was *right there*.
-- `ch7.thole.knows` | Thole | Instead of the first box of `ch7.thole.record`, if the trophy record was read | You have been in my case. Then you have seen the blank. / Fourteen to nine. One line. It was *right there*.
+- `ch7.thole.record` | Thole | After face, main path | I resumed it at dusk. I had a dinner. I did not read the plan. / It took the Weir from fourteen to nine. The lake stood at twelve.
+- `ch7.thole.knows` | Thole | Instead of `ch7.thole.record`, if the trophy record was read | You have seen the blank, then. I had a dinner. I did not read it. / It took the Weir from fourteen to nine. The lake stood at twelve.
 - `ch7.thole.blame` | Thole | After record | They said "storm", and I let them. Then "Idony", and I let them.
 - `ch7.thole.shelf` | Thole | Spot `folder`, before it is taken | Take what is hers. She drew it, and I only kept it. / There is a book beside it I have never opened. I know which year it is.
 - `ch7.thole.again` | Thole | Talked to again | I owe Miss Rusk a lamp. I find I cannot get past that one, either.
@@ -583,7 +589,7 @@ The ring
 - `ch8.sorrel.crossing_ok` | Sorrel | Sector `crossing` lights | Steady on seventy-four. And listen. / Not an echo. Echoes don't say it first.
 - `ch8.companion.occupied` | Nib | Town declared without import | "Site occupied." By *people*. I need to sit down. I can't sit down.
 - `ch8.companion.wrongcount` | Nib | Import would change the town | It wants to change how many of them there are. And the maker says no. / Good maker.
-- `ch8.companion.choice` | Nib | The town first appears in a valid plan | Put them in the book, and we can look after them. And lose them. / Or just know they're there. It's how you've always done me.
+- `ch8.companion.choice` | Nib | The town first appears in a valid plan. If it was not heard out then, it is said in the reading, before the last yes; never after | Put them in the book, and we can look after them. And lose them. / Or just know they're there. It's how you've always done me.
 - `ch8.companion.founders` | Nib | Hidden room, after the founders' page | "Anyone may tell us we are wrong." Page *one*. / It was the first thing they wrote down, and the first thing they stopped reading.
 
 Read by
@@ -596,6 +602,7 @@ Read by
 - `ch8.review.thole` | Thole | Summary line; plan destroys nothing | Nothing to destroy. I have read that line twice. / Read by: all of us.
 - `ch8.review.red` | Thole | Instead, if the plan destroys something | There is something here to destroy. / Shall we go and ask what it did?
 - `ch8.companion.yes` | Nib | Final approval prompt | Go on, then. It's only a word.
+- `ch8.ottoline.rest` | Ottoline | `ring` solved, before the finale; close on her at the lectern, one sheet of paper heard | My page goes behind yours. Four hundred and twelve, less what you have put up already. / I have asked who is there.
 - `ch8.companion.board` | Nib | Spot `board`, last walk, after the notice closes | Thirty to seven. They *voted* on not telling us. / And then all of them, every night, with the lamp. Oh, you lovely stubborn people.
 
 ### Ending cinematic
@@ -616,16 +623,19 @@ Read by
 - `end.idony.light` | Idony | She points back at the beacon, and the people around it | One lamp, turned on that window, every night. We took it in shifts. / There's a whole town here that made you. They'd like to see how you came out.
 - `end.idony.sorry` | Idony | After light | I gave you a job before I gave you a name. That was badly done. / "Put it back." Well. It's back. You can put it *down*.
 - `end.rusk.tamsin` | Rusk | Tamsin at the rail | Your hinge is wrong. I've brought forty more.
-- `end.tamsin.rusk` | Tamsin | She holds the lamp up and finds the scratch | You put a T on it.
+- `end.tamsin.rusk` | Tamsin | Close on the two of them and the lamp he has set down between them | You put a T on it.
 - `end.rusk.dust` | Rusk | After Tamsin | There's *dust*. It's a bridge, there's dust.
 - `end.sorrel.keeper` | Sorrel | At the beacon, hat off, to the child on tonight's rota | Evening. You go flat after rain. / Don't change it.
-- `end.ottoline.count` | Ottoline | She walks past every door, pointing with her pen | Thirty-five. Thirty-six. Thirty-seven. / All present. I have waited a long time to write nothing down.
+- `end.ottoline.count` | Ottoline | She walks past every door, pointing with her pen | Thirty-five. Thirty-six. Thirty-seven doors. I knocked. / There is somebody behind every one.
+- `ch8.child.oil` | Child on the rota | The great lamp has burnt low and comes down its chain to them | It's my night. You can do it, if you want. Mind, it's hot.
+- *(no line)* | | The player fills it, then lights it. The music stops. The lamp goes up; the whole street turns west; the beam comes round over the Reach. Cut to the outpost: an empty cot, a bare hook, the calendar at 72, and the light crossing the floor to the pillow | *Nobody says a word for some fifteen seconds.*
+- `ch8.child.lit` | Child on the rota | Back in the street; then the music, softly | There. Now somebody's up.
 - `end.thole.idony` | Thole | He stops one plank short of the town | I let them say it was you.
 - `end.idony.thole` | Idony | After Thole | I know. We could see your window from here. You never once looked out of it. / Mind the last plank, Casimir. There's tea. Nobody's finished being cross.
 
 ### Epilogue A: Write them in (import)
-- `epi.import.ottoline` | Ottoline | The import plan, pinned up in the square for all to read | It wants to alter the town to suit the page. We altered the page.
-- `epi.import.vote` | Idony | A show of hands under the notice board | Thirty-seven to nothing. They'd like to be written down, now there's someone to read it.
+- `epi.import.ottoline` | Ottoline | The town's lines of the player's own import, pinned up in the square: address, count, what their plan wanted changed | The page says thirty-seven. I went round and knocked before I believed it.
+- `epi.import.vote` | Idony | A show of hands under the notice board | Thirty-seven to nothing. They'd have liked to be asked first. They'd have said yes.
 - `epi.import.thole` | Thole | He files request 8,113 | Amended. I have read it twice, and so has somebody else.
 - `epi.import.nib` | Nib | Final plan, no changes | No changes. All of them in the book, and not a door moved. / I had a look for me. Still not there. Rusk's knitted me a label.
 - `epi.import.caption` | Caption | The unscrewed plate goes back on the vault wall, four screws | Small Hours, written down, by people who had been to look.
@@ -683,7 +693,8 @@ Short, never an instruction to type something. Chapter 1's replace the ones in t
 | 7 | `road` | Each tower must tell the next where it is. |
 | 7 | `next` | There was a folder that would not open. |
 | 8 | `ask` | He is about to say yes. |
-| 8 | `ring` | It ought to be somebody who never signed anything. |
+| 8 | `ring` | There is an empty page. |
+| 8 | the lamp | Fill the lamp. / Light it. |
 | 8 | Review / after | Read it together. / Walk over. |
 
 ### Every place and person
@@ -781,7 +792,7 @@ What each spot in GAME_DESIGN.md says. Checkpoints (`check-*`) never speak. `lor
 | 6 | `removed` | Read | `ch6.rusk.removed`, `ch6.companion.word` |
 | 6 | `works-post` | Slate dock | `ch6.rusk.scaffold_in` |
 | 6 | `pipe` | Read | `lore.ch6.pipe`, `ch6.companion.cache` |
-| 6 | `brass` | Read | `lore.ch6.brass`, `ch6.rusk.brass`, `ch6.rusk.walked`, `ch6.companion.twice` |
+| 6 | `brass` | Read | `lore.ch6.brass`, `ch6.rusk.brass`, `ch6.rusk.walked`, `ch6.companion.twice` (else `ch6.companion.saw` in the finale) |
 | 6 | `end` | Leave | `ch6.rusk.end` |
 | 7 | `tube` | Listen | `ch7.thole.welcome`; again `ch7.thole.welcome_again` |
 | 7 | `map` | Look | `ch7.companion.map` |
@@ -966,7 +977,7 @@ Offered only when asked for, or after repeated failure. Tiers are at most 110 ch
 | Order for 37, by name | ch4 | ch6 (37 removed), ch8 |
 | Lamps marked Tamsin; the T | ch4 | ch8 lamps sector, ending |
 | The Correction removes a name he does not hold | ch4 | ch5 (why the lock matters), ch7 (he owes a lamp), ch8 |
-| "One pen, take turns" | ch4 | ch5 (lock) |
+| "Can we go last?" | ch4 (`ch4.companion.book`) | ch5 (lock) |
 | `449 to add` | ch5 prompt | ch7 (letter), ch8 (thirty-seven over) |
 | Volume 2208 missing; a pressed flower | ch5 | ch7 (a book he never opened), ch8 (returned) |
 | `caretaker@slate` | ch5 | ch7 (the slate's name, not yours) |
@@ -1021,11 +1032,14 @@ While this was being written, the working tree had already gained part of it: th
 | 5 | `lock` | first lock error | `ch5.ottoline.lock`, then `ch5.companion.lock` |
 | 5 | `admit` | finale, after `ch5.companion.sting` and 1.5 s of silence | Nib ahead, facing away; `ch5.companion.admit`; fade |
 | 7 | `letter` | rect in the middle of the high road, after `road` | a paper slides from a tube; `ch7.ottoline.letter`, `ch7.companion.letter` |
-| 7 | terrace | talk to `thole` | `ch7.thole.record` is now on the **main path**. The trophy room only changes its first box (`ch7.thole.knows`) |
+| 7 | terrace | talk to `thole` | `ch7.thole.record` is now on the **main path**. A player who has read the trophy record hears `ch7.thole.knows` instead; both name the unread plan, the Weir and the lake |
 | 7 | confession | `next` solved | the run `ch7.companion.next` to `ch7.companion.notyou`. During `ch7.companion.light`, a still of the outpost window with the far point in it (one shot, no caption). 2 s of nothing before `ch7.companion.sorry` |
 | 8 | after the no | `ask` solved and its scene over | opens the spots `v2208`, `request`, `core-post`; until then they offer no prompt |
 | 8 | sectors | each sector lights the first time | its line, once: `ch8.thole.water_ok`, `ch8.companion.spires_ok`, `ch8.rusk.names` + `ch8.thole.hook`, `ch8.ottoline.gate_ok`, `ch8.sorrel.crossing_ok`. If several light in one apply, queue them in that order as barks |
-| 8 | review | approval prompt of the final apply, or a final plan that wants nothing | the readers in order: ottoline, rusk, sorrel, then data **or** import (by `ending`), then `ch8.review.thole`, or `ch8.review.red` if the plan destroys anything. Then the prompt takes input |
+| 8 | review | approval prompt of the final apply, or a final plan that wants nothing | the readers in order: ottoline, rusk, sorrel, then data **or** import (by `ending`), then `ch8.review.thole`, or `ch8.review.red` if the plan destroys anything, and `ch8.companion.choice` if it has not been heard. Then the prompt takes input |
+| 8 | the other four hundred | `ring` solved, everything read | `ch8.ottoline.rest`, then the finale |
+| 8 | the lamp | the child, after `end.sorrel.keeper` | 5, "On the bridge": two key presses, silence, the outpost window, `ch8.child.lit`; only then Thole on the last plank |
+| all | every remark | its puzzle solved, its scene over, or a newer plan | dropped, never said late (`Director.finishPuzzle`, `forget`, `overtaken`, `stale`) |
 | 8 | bridge | last 16 tiles | the `end.*` scenes in the order of section 5; the player keeps control and may stand and listen, or walk |
 | 8 | credits | after `epi.last.slate` | cards `credits.1` to `credits.5`, then `credits.last` in play view at the telescope. After epilogue A leave the echo off `credits.3` |
 

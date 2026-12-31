@@ -198,6 +198,8 @@ export default {
       mistakes: [
         { name: 'crest nine, as written', files: { 'main.tf': byData.replace('default = 14', 'default = 9') }, run: [INIT, APPLY], expect: /LakeAboveCrest/ },
         { name: 'declaring the town without import', files: { 'main.tf': byImport.replace(/import \{[^}]*\}\n\n/, '') }, run: [INIT, APPLY], expect: /SiteOccupied/ },
+        { name: 'import fragment with only "to" filled in', files: { 'main.tf': byImport.replace(`"${TOWN}"`, '""') }, run: [INIT, 'terraform plan'], expect: /Invalid import id argument[\s\S]*empty string/ },
+        { name: 'import without a block for the town', files: { 'main.tf': both + importTown().slice(0, importTown().indexOf('resource')) }, run: [INIT, APPLY], expect: /Configuration for import target does not exist/ },
         { name: 'importing it with the wrong count', files: { 'main.tf': all(importTown(12), crossing('reach_settlement.town')) }, run: [INIT, APPLY], expect: /37 -> 12[\s\S]*PeopleLiveHere/,
           recover: { run: ['terraform state rm reach_settlement.town'] } },
         { name: 'changing your mind: from import to data', files: { 'main.tf': byImport }, run: [INIT, 'terraform apply -auto-approve -target reach_settlement.town', '=data', 'terraform apply -auto-approve'], expect: /PeopleLiveHere[\s\S]*terraform state/,

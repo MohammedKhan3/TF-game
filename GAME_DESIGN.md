@@ -560,7 +560,7 @@ Fragments: `centre`, `local`, `output`. Tested ways:
 
 Oil: 44 measures for the whole factory. The line burns 24, or 21 once three is gone.
 
-**Puzzle `row`** (*discover, experiment*). Quest: "Pull number three." `count = 7` looks obvious: the plan destroys number **eight**, the arc stays, the last walkway goes dark (`ch4.rusk.shift`). Goal: hook 3 empty, the seven others lit, and the page agrees, because the **shift bell** (x 14, rings by itself after 90 s or when pulled) applies the page as written. `destroy -target` therefore works exactly until the bell. With hook 3 empty the hoist tray crosses the gap.
+**Puzzle `row`** (*discover, experiment*). Quest: "Pull number three." `count = 7` looks obvious: the plan destroys number **eight**, the arc stays, the last walkway goes dark (`ch4.rusk.last`). Then she shows what striking three off a *list* would do: a real plan, only planned, with brass numbers walking one hook along (`ch4.rusk.list`, `ch4.rusk.shift`). Goal: hook 3 empty, the seven others lit, and the page agrees, because the **shift bell** (x 14, rings by itself after 90 s or when pulled) applies the page as written. `destroy -target` therefore works exactly until the bell. With hook 3 empty the hoist tray crosses the gap.
 - `for_each = toset(["1", "2", "4", ...])`: rebuilt once, stable ever after. With `moved` blocks nobody is disturbed.
 - `count` over a list of hook numbers also works and shows its price: everyone after the gap is replaced.
 - Watching the cost: Rusk's key hangs on lamp six and drops into the bin if that lamp is replaced.
@@ -1144,7 +1144,7 @@ Fragments: `call`, `gate`, `moved`. Tested ways:
 
 **Puzzle `ask`** (*data source, provider versions*). Quest: "He is about to say yes." The terminal beside Thole shows his page `record`: 1.4, crest 9, the town among the things to add. The player's page `core` is pinned to `~> 1.4` too, and 1.4 "does not look first". Raise the constraint, `init -upgrade`, ask for `data "reach_settlement"`. Goal: a readable plan of page `core` that has found the town. Thole then cancels: `ch8.sorrel.beacon` to `ch8.thole.no`. He never applies by himself; there is no timer.
 
-**Puzzle `ring`** (*synthesis*). Quest: "It ought to be somebody who never signed anything." An empty page, the provider block the player has just mended, all fragments from earlier chapters, `modules/tower`. Each sector is checked separately (`sectors` in `ch08.js`) and lights alone, in any order; dark parts of the ring show engraved marks (heights, names, spans). The chair is engraved STATE THE REACH: any output called `reach` will do.
+**Puzzle `ring`** (*synthesis*). Quest: "There is an empty page." An empty page, the provider block the player has just mended, all fragments from earlier chapters, `modules/tower`. Each sector is checked separately (`sectors` in `ch08.js`) and lights alone, in any order; dark parts of the ring show engraved marks (heights, names, spans). The chair is engraved STATE THE REACH: any output called `reach` will do.
 - Crest 9 to 12: `LakeAboveCrest`, the main is not built, everything independent of it is (`ch8.ottoline.crest`).
 - The town declared without import: `SiteOccupied`, nobody harmed (`ch8.companion.occupied`).
 - Import with a wrong or missing `households`: the plan wants to change the town (`37 -> null`); the provider refuses.
@@ -1153,7 +1153,7 @@ Fragments: `call`, `gate`, `moved`. Tested ways:
 
 Goal: five sectors, the town standing once and untouched, known by import or by data, and a plan that wants nothing (a course added by hand excepted).
 
-**Ending** `ending(session)` returns `'import'` or `'data'` from the applied state. The final plan is read aloud by the others (`ch8.thole.review`), one line each: *only then* does the approval prompt accept input. The last apply is always run once more as a whole-Reach replay in `wave` order (weir, main, gate, bridge, in 25 s, skippable), seen from the high road, then the player walks the last 16 tiles. Cinematic `cine.end.*`, epilogue A or B, last scene.
+**Ending** `ending(session)` returns `'import'` or `'data'` from the applied state. The final plan is read aloud by the others (`ch8.thole.review`), one line each: *only then* does the approval prompt accept input. The last apply is always run once more as a whole-Reach replay in `wave` order (weir, main, gate, bridge, in 25 s, skippable), seen from the high road, then the player walks the last 16 tiles. At the end of the street the great lamp has burnt low: the player fills it and lights it (two key presses, `beacon` in `toys/core.js`), nothing is said until its beam has come round to the outpost window, and only then does Thole speak. `ends` needs `ch8.lit`. Cinematic `cine.end.*`, epilogue A or B, last scene.
 
 **Hidden room** A north spire of 12 reaches the founders' first page at (15, 64). Set it back to 6 for the ring.
 

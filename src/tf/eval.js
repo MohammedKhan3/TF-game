@@ -15,7 +15,7 @@ function evalAll(list, fn) {
   if (failed) throw new TfError(diags)
   return out
 }
-/** scope: {resolve(trav) -> {val, used}, locals?: Map, quiet?: bool (omit value notes for unknowns)} */
+/** scope: {resolve(trav) -> {val, used}, locals?: Map} */
 export function evalExpr(e, scope) {
   switch (e.k) {
     case 'lit': return e.v === null ? nul() : fromJS(e.v)
@@ -40,9 +40,9 @@ export function evalExpr(e, scope) {
 
 // --- value notes ("var.x is 4") -------------------------------------------------------------------------------
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
-function describe(v, quiet) {
-  if (v.s) return 'has a sensitive value'
-  if (!v.known && quiet) return v.t === 'dynamic' ? null : `is a ${typeName(v.t)}`
+function describe(v, because) {
+  if (v.s) return because === 'sensitive' ? 'has a sensitive value' : null
+  if (!v.known && because !== 'unknown') return v.t === 'dynamic' ? null : `is a ${typeName(v.t)}`
   if (!v.known) return v.t === 'dynamic' ? 'will be known only after apply' : `is a ${typeName(v.t)}, known only after apply`
   if (v.v === null) return 'is null'
   if (isPrim(v.t)) return `is ${typeof v.v === 'string' ? JSON.stringify(v.v) : v.v}`
@@ -53,7 +53,8 @@ function describe(v, quiet) {
 export function travText(root, sts) {
   return root + sts.map(s => (s.name !== undefined ? `.${s.name}` : `[${JSON.stringify(s.idx)}]`)).join('')
 }
-export function valueNotes(e, scope) {
+/** because: 'unknown' or 'sensitive' when that is what is wrong; otherwise these are left out, as they would mislead. */
+export function valueNotes(e, scope, because) {
   const out = new Set()
   for (const t of traversals(e)) {
     if (scope.locals?.has(t.root)) {
@@ -64,7 +65,7 @@ export function valueNotes(e, scope) {
       let v = r.val
       let n = r.used
       for (; n < t.steps.length; n++) { try { v = steps(v, [t.steps[n]], t, scope) } catch { break } }
-      const d = describe(v, scope.quiet)
+      const d = describe(v, because)
       if (d) out.add(`${travText(t.root, t.steps.slice(0, n))} ${d}`)
     } catch { /* unresolvable references are reported elsewhere */ }
   }
@@ -131,14 +132,14 @@ function index(v, key, range, e, scope) {
   const no = (detail, plain) => oops('Invalid index', `The given key does not identify an element in this collection value${detail}`, plain ?? range, e, scope)
   if (v.v === null) oops('Attempt to index null value', 'This value is null, so it does not have any indices.', range, e, scope)
   const s = v.s || key.s
-  if (v.t === 'dynamic' || key.t === 'dynamic') return key.v === null ? oops('Invalid index', "Can't use a null value as an indexing key.", range, e, scope) : mark(unknown(), s)
+  if (v.t === 'dynamic' || key.t === 'dynamic') return key.v === null ? oops('Invalid index', "Can't use a null value as an indexing key.", range, e, scope) : mark(unknown(), v.s)
   const k = kind(v.t)
   if (isPrim(v.t)) fail('Invalid index', 'This value does not have any indices.', range)
   if (k === 'set') oops('Invalid index', 'Elements of a set are identified only by their value and don\'t have any separate index or key to select with, so it\'s only possible to perform operations across all elements of the set.', range, e, scope)
   if (isSeq(v.t)) {
     let n
     try { n = convert(key, 'number') } catch { return no(': a number is required.') }
-    if (!n.known || !v.known) return mark(unknown(k === 'list' ? v.t.e : 'dynamic'), s)
+    if (!n.known || !v.known) return mark(unknown(k === 'list' ? v.t.e : 'dynamic'), v.s)
     if (!Number.isInteger(n.v)) return no(': indexing a sequence requires a whole number, but the given index has a fractional part.')
     if (n.v < 0) return no(': a negative number is not a valid index for a sequence.')
     if (n.v >= v.v.length) return no(v.v.length ? '.' : ': the collection has no elements.')
@@ -147,8 +148,9 @@ function index(v, key, range, e, scope) {
   if (k === 'object' && key.t === 'number') return no('. An object only supports looking up attributes by name, not by numeric index.')
   let name
   try { name = convert(key, 'string') } catch { return no(': string required.') }
-  if (!name.known || !v.known) return mark(unknown(k === 'map' ? v.t.e : v.t.a[name.v] ?? 'dynamic'), s)
-  return v.v.has(name.v) ? mark(v.v.get(name.v), s) : no('.')
+  if (!name.known || !v.known) return mark(unknown(k === 'map' ? v.t.e : v.t.a[name.v] ?? 'dynamic'), v.s)
+  // As in the CLI, a sensitive key makes the result sensitive for a map but not for an object.
+  return v.v.has(name.v) ? mark(v.v.get(name.v), k === 'map' ? s : v.s) : no('.')
 }
 function evalSplat(e, scope) {
   const src = evalExpr(e.e, scope)
@@ -273,7 +275,11 @@ function evalBinary(e, scope) {
     const b = evalExpr(e.r, scope)
     const s = deepSens(a) || deepSens(b)
     const nullCheck = (a.v === null && b.known) || (b.v === null && a.known)
-    if (!nullCheck && !(deepKnown(a) && deepKnown(b))) return mark(unknown('bool'), s)
+    if (!nullCheck && !(deepKnown(a) && deepKnown(b))) {
+      // Values of different types are never equal, and some unknown values are certain not to be null.
+      const never = a.v === null ? nonNull(e.r) : b.v === null ? nonNull(e.l) : definite(a.t) && definite(b.t) && typeKey(a.t) !== typeKey(b.t)
+      return mark(never ? bool(e.op !== '==') : unknown('bool'), s)
+    }
     const same = nullCheck ? a.v === b.v : sameType(a, b) && equal(a, b)
     return mark(bool(e.op === '==' ? same : !same), s)
   }
@@ -294,7 +300,12 @@ function evalBinary(e, scope) {
   if (rt === 'number' && !Number.isInteger(r) && '+-*'.includes(e.op)) r = Number(r.toPrecision(15))
   return mark(rt === 'number' ? num(r) : bool(r), s)
 }
-const sameType = (a, b) => (isPrim(a.t) || isPrim(b.t) ? kind(a.t) === kind(b.t) : isSeq(a.t) === isSeq(b.t))
+const typeKey = t => JSON.stringify(t, (k, v) => (k === 'opt' ? undefined : v))
+const definite = t => !typeKey(t).includes('"dynamic"')
+const MAY_BE_NULL = ['try', 'one', 'element', 'lookup', 'coalesce', 'sensitive', 'nonsensitive', 'jsondecode', 'yamldecode']
+/** Can this expression, whose value is not known yet, never turn out to be null? */
+const nonNull = e => (e.k === 'trav' ? e.root === 'terraform_data' && e.steps.at(-1).name === 'id' : e.k === 'tif' || e.k === 'cond' ? [e.t, e.f].every(nonNull) : e.k === 'lit' ? e.v !== null : e.k === 'paren' ? nonNull(e.e) : e.k === 'call' ? !MAY_BE_NULL.includes(e.name) : ['bin', 'un', 'tmpl'].includes(e.k))
+const sameType = (a, b) => (definite(a.t) && definite(b.t) ? typeKey(a.t) === typeKey(b.t) : kind(a.t) === kind(b.t))
 
 function condition(e, scope, whole = e) {
   const extra = { within: whole.range }
@@ -324,6 +335,7 @@ function evalCond(e, scope) {
 /** The closing parenthesis of a call. */
 const close = r => ({ ...r, start: { ...r.end, col: r.end.col - 1, off: r.end.off - 1 } })
 function evalCall(e, scope) {
+  if (scope.noCalls) fail('Function calls not allowed', 'Functions may not be called here.', e.range)
   if (e.name === 'try' || e.name === 'can') return evalTry(e, scope)
   if (e.name.startsWith('core::') && REAL_FUNCTIONS.includes(e.name.slice(6))) return evalCall({ ...e, name: e.name.slice(6) }, scope)
   if (!functions[e.name]) {
@@ -334,12 +346,18 @@ function evalCall(e, scope) {
   let args = evalAll(e.args, a => evalExpr(a, scope))
   if (e.expand) {
     const last = args.pop()
+    if (last.v === null) oops('Invalid expanding argument value', 'The expanding argument (indicated by ...) must not be null.', e.args.at(-1).range, e, scope, `while calling ${signature(e.name)}`, { within: e.range })
     if (!last.known || last.t === 'dynamic') return unknown()
     if (!isSeq(last.t)) oops('Invalid expanding argument value', 'The expanding argument (indicated by ...) must be of a tuple, list, or set type.', e.args.at(-1).range, e, scope, `while calling ${signature(e.name)}`, { within: e.range })
     args = args.concat(last.v.map(x => mark(x, last.s)))
   }
   try { return callFunction(e.name, args) } catch (x) {
     if (!(x instanceof FnError)) throw x
+    const diags = []
+    for (const y of [x, ...(x.more ?? [])]) collect(diags, () => explain(y))
+    throw new TfError(diags)
+  }
+  function explain(x) {
     const calling = `while calling ${signature(e.name)}`
     if (x.arity) fail(x.arity, x.message, x.arity.startsWith('Too') ? e.args.at(functions[e.name].params.length)?.range ?? e.range : close(e.range), { values: [calling], within: e.range })
     if (x.arg === null) return oops('Error in function call', `Call to function "${e.name}" failed: ${x.message}.`, e.nameRange, e, scope, calling, { within: e.range })
@@ -354,6 +372,7 @@ function evalTry(e, scope) {
     if (e.args.length !== 1) fail(e.args.length ? 'Too many function arguments' : 'Not enough function arguments', e.args.length ? 'Function "can" expects only 1 argument(s).' : 'Function "can" expects 1 argument(s). Missing value for "expression".', e.args[1]?.range ?? close(e.range), { values: [`while calling ${signature('can')}`], within: e.range })
     try { const v = evalExpr(e.args[0], scope); return v.known ? bool(true) : unknown('bool') } catch (x) { if (x instanceof TfError) return bool(false); throw x }
   }
+  if (!e.args.length) return oops('Error in function call', 'Call to function "try" failed: at least one argument is required.', e.nameRange, e, scope, `while calling ${signature('try')}`, { within: e.range })
   const diags = []
   for (const a of e.args) {
     try { return evalExpr(a, scope) } catch (x) { if (!(x instanceof TfError)) throw x; diags.push(...x.diags) }
@@ -384,6 +403,8 @@ export function evalType(e, optional = false) {
   if (e.name === 'any') return bad('Type constraint keyword "any" does not expect arguments.')
   if (e.args.length !== 1 && NEEDS[e.name]) return bad(`The ${e.name} type constructor requires one argument specifying ${NEEDS[e.name]}.`)
   if (['list', 'set', 'map'].includes(e.name)) return { k: e.name, e: evalType(arg) }
+  if (e.name === 'tuple' && arg.k !== 'tuple') return bad('Tuple type constructor requires a list of element types.')
+  if (e.name === 'object' && arg.k !== 'object') return bad('Object type constructor requires a map whose keys are attribute names and whose values are the corresponding attribute types.')
   if (e.name === 'tuple' && arg.k === 'tuple') return { k: 'tuple', e: arg.items.map(x => evalType(x)) }
   if (e.name === 'object' && arg.k === 'object') {
     const t = { k: 'object', a: {} }
@@ -391,7 +412,11 @@ export function evalType(e, optional = false) {
       if (value.k === 'call' && value.name === 'optional') {
         t.opt ??= {}
         t.a[key.v] = evalType(value.args[0], true)
-        t.opt[key.v] = value.args[1] ? evalExpr(value.args[1], NO_REFS) : null
+        const d = value.args[1] ? evalExpr(value.args[1], NO_REFS) : null
+        try { t.opt[key.v] = d && convert(d, t.a[key.v]) } catch (x) {
+          if (!(x instanceof ConvError)) throw x
+          fail('Invalid default value for optional attribute', `This default value is not compatible with the attribute's type constraint: ${x.full}.`, value.args[1].range)
+        }
       } else t.a[key.v] = evalType(value)
     }
     return t
@@ -400,4 +425,4 @@ export function evalType(e, optional = false) {
   return bad(`Keyword "${e.name}" is not a valid type constructor.`)
 }
 /** Scope for places where references are not allowed. */
-export const NO_REFS = { resolve: t => fail('Variables not allowed', 'Variables may not be used here.', t.range) }
+export const NO_REFS = { noCalls: true, resolve: t => fail('Variables not allowed', 'Variables may not be used here.', t.range) }

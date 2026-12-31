@@ -42,7 +42,11 @@ export async function journey(t, { begun = false } = {}) {
   await type('terraform plan'); await step(1500); await shot('ch04-02-count-seven')
   assert.match(await output(), /reach_lamp\.line\[7\] will be destroyed/)
   await k.apply()
-  await until(s => /four thinks/.test(s.bark ?? ''), { why: 'Bettany on the shift', max: 20_000 })
+  // Only then does she show what three off a list would have done: every number down the line walks one hook along.
+  await until(s => /nothing wrong with the last one/.test(s.bark ?? ''), { why: 'Bettany on the last one', max: 20_000 })
+  await until(s => /Four thinks/.test(s.bark ?? ''), { why: 'Bettany on the shift', max: 45_000 }); await shot('ch04-02b-the-shift')
+  assert.deepEqual(await t.page.evaluate(() => { const l = window.__game.game.world.byId.numbers.list; return [l.filter(q => q.to).length, l.filter(q => !q.to).length] }), [5, 1], 'five numbers move along, and the last has nowhere to go')
+  await until(s => /Nobody moved/.test(s.bark ?? ''), { why: 'and nobody moved', max: 45_000 })
   assert.ok(!(await state()).solved.includes('row'))
   // By name instead of by place.
   await k.swap()
@@ -51,7 +55,7 @@ export async function journey(t, { begun = false } = {}) {
   await type('terraform plan'); await step(1500); await shot('ch04-03-by-key')
   await k.apply()
   assert.ok((await state()).solved.includes('row'))
-  await until(s => /to the hall/.test(s.quest ?? ''), { why: 'the way on', max: 25_000 })
+  await until(s => /to the hall/.test(s.quest ?? ''), { why: 'the way on', max: 60_000 })
   await k.close(); await k.settle()
   await shot('ch04-04-ride')
 

@@ -20,6 +20,7 @@ function comment(a) {
   else l[0] += 'will be imported'
   if (a.prevAddress && a.action !== 'no-op') note(`moved from ${a.prevAddress}`)
   if (a.importing && a.action !== 'no-op') note(`imported from "${a.importing}"`)
+  if (a.importing && a.action === 'replace') l.push('\n  # Warning: this will destroy the imported resource')
   return l.join('')
 }
 /** One resource change as text. */

@@ -39,7 +39,7 @@ test('provider configuration: missing argument and aliases', () => {
   assert.equal(attrsOf(applied(src), 'slate_relay.s').region, 'south')
 })
 
-const s3 = (key, extra = 'use_lockfile = true') => `terraform {\n  backend "s3" {\n    bucket = "vault"\n    key    = "${key}"\n    region = "north"\n    ${extra}\n  }\n}\n`
+const s3 = (key, extra = 'use_lockfile = true') => `terraform {\n  backend "s3" {\n    bucket = "vault"\n    key    = "${key}"\n    region = "eu-west-1"\n    ${extra}\n  }\n}\n`
 test('two workspaces share remote state; migration asks first', () => {
   const shared = { backends: new Map(), cloud: new Cloud() }
   const a = applied(LAMP, shared)

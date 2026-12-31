@@ -2,7 +2,7 @@
 // so that prompts (approval, missing variables) can pause and resume.
 import { collect, consolidate, didYouMean, err, fail, locate, renderDiag, sortDiags, TfError, warn } from './diag.js'
 import { applyPlan } from './apply.js'
-import { BACKENDS, filesIn, joinPath, loadConfig, parseFiles, providerSource, requiredProvidersOf, TF_VERSION } from './config.js'
+import { BACKENDS, filesIn, joinPath, loadConfig, parseFiles, providerSource, requiredProvidersOf, TF_VERSION, unsupportedArg, unsupportedBlock } from './config.js'
 import { evalExpr, NO_REFS, traversals } from './eval.js'
 import { Evaluator, validateConfig } from './evaluator.js'
 import { buildGraph, findCycles, nodeLabel, uiGraph } from './graph.js'
@@ -10,10 +10,10 @@ import { fmt, highlight } from './highlight.js'
 import { parseExpr, parseHCL } from './parser.js'
 import { unifiedDiff } from './udiff.js'
 import { parseRef, resKey } from './refs.js'
-import { applyMoves, checkBlocks, outputState, Planner, refresh, sensPaths, sourceOf, valsOf } from './plan.js'
+import { applyMoves, beyondVars, blockedWarning, checkBlocks, outputState, Planner, refresh, sensPaths, sourceOf, targetedMoves, validateMoves, valsOf } from './plan.js'
 import { classify, isApplyable, outputLines, planText, RULE, showOutputs, stateResourceText, summarize } from './planview.js'
 import { BUILTIN, normalizeRegistry, shortSource, wholeObject } from './provider.js'
-import { isKnownProvider, notHere, REAL_COMMANDS, REAL_FLAGS } from './real.js'
+import { AWS_REGIONS, isKnownProvider, notHere, REAL_BACKENDS, REAL_COMMANDS, REAL_FLAGS } from './real.js'
 import { formatValue } from './render.js'
 import { splitArgs, splitLine } from './shell.js'
 import { Backend, backendKey, Cloud, clone, compareInst, configAddr, covers, emptyState, hashHex, instancesOf, parseAddress, resourcesFrom, uuid } from './store.js'
@@ -29,7 +29,7 @@ const words = t => t.trim().split(/\s+/)
 const PLANNING = 'var var-file target replace destroy refresh-only refresh input lock lock-timeout compact-warnings parallelism'
 const FLAGS = Object.fromEntries(Object.entries({
   init: 'upgrade reconfigure migrate-state force-copy backend-config backend input get lock lock-timeout lockfile compact-warnings',
-  validate: 'json',
+  validate: 'json var var-file',
   plan: `${PLANNING} out detailed-exitcode`,
   apply: `${PLANNING} auto-approve`,
   destroy: `${PLANNING} auto-approve`,
@@ -93,6 +93,7 @@ export class Workspace {
     this.registry = normalizeRegistry(o.registry)
     this.who = o.who ?? 'player@slate'
     this.env = { ...(o.env ?? {}) }
+    this.shellVars = {} // set but not exported
     this.buckets = o.buckets ?? null
     this.color = o.color ?? true // false: diagnostics without the box, as with -no-color
     this.runs = 0
@@ -168,9 +169,41 @@ export class Workspace {
     }
   }
   /** Runs one command; leaves its exit code in ctx.code. */
-  * one(ctx, { words, raw }, chained) {
+  /** `export`, `unset` and assignments: the environment of the commands that follow. Returns an exit code. */
+  shell(ctx, [name, ...args], env) {
+    const set = (n, v) => { if (n in this.env || name === 'export') this.env[n] = v; else this.shellVars[n] = v }
+    const bad = text => { this.print(ctx, `slate: ${name}: ${text}`, 'err'); return 1 }
+    if (name === '=') { if (!this.checkEnv(ctx, env)) return 1; for (const [n, v] of env) set(n, v); return 0 }
+    if (args[0]?.startsWith('-')) return bad(`the option ${args[0]} is not available here`)
+    if (!args.length && name === 'export') { for (const n of Object.keys(this.env).sort()) this.print(ctx, `export ${n}='${this.env[n].replace(/'/g, "'\\''")}'`, 'plain'); return 0 }
+    let code = 0
+    for (const a of args) {
+      const [n, v] = a.includes('=') && name === 'export' ? [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)] : [a, null]
+      if (!/^[A-Za-z_]\w*$/.test(n)) { code = bad(`\`${a}': not a valid identifier`); continue }
+      if (name === 'unset') { delete this.env[n]; delete this.shellVars[n]; continue }
+      const value = v ?? this.env[n] ?? this.shellVars[n]
+      if (!this.checkEnv(ctx, [[n, value]])) { code = 1; continue }
+      if (value !== undefined) { this.env[n] = value; delete this.shellVars[n] }
+    }
+    return code
+  }
+  /** Terraform reads more variables than the simulator does. Setting one of the others would be without effect, so it is refused. */
+  checkEnv(ctx, env) {
+    const other = env.find(([n]) => /^TF_(?!VAR_)/.test(n))
+    if (other) this.report(ctx, [notHere(`The environment variable ${other[0]} may have a meaning for Terraform, but it`, 'It knows only TF_VAR_name.')])
+    return !other
+  }
+  * one(ctx, { words, raw, env = [], shell }, chained) {
     Object.assign(ctx, { failed: false, code: 0, detailed: false, cmd: undefined, sources: null, compact: false, held: null, absolute: false })
     ctx.boxed = this.color && !words.some(x => /^--?no-color$/.test(x))
+    if (shell) { ctx.code = this.shell(ctx, shell, env); ctx.failed = !!ctx.code; return }
+    if (env.length && words[0] === 'terraform') {
+      if (!this.checkEnv(ctx, env)) { ctx.failed = true; ctx.code = 1; return }
+      const before = this.env
+      this.env = { ...before, ...Object.fromEntries(env) }
+      try { yield* this.one(ctx, { words, raw }, chained) } finally { this.env = before }
+      return
+    }
     if (chained && words[0] !== 'terraform') {
       this.print(ctx, `slate: ${words[0]}: only terraform commands can be chained`, 'err')
       ctx.failed = true
@@ -349,7 +382,7 @@ export class Workspace {
         const p = parseAddress(t, what)
         if (k === 'replace' && p.moduleOnly) fail(`Invalid force-replace address "${t}"`, 'A resource instance address is required here. The module path must be followed by a resource instance specification.')
         if (k === 'replace' && p.mode === 'data') fail(`Invalid force-replace address "${t}"`, 'Only managed resources can be used with the -replace=... option.')
-        return [t.replace(/\s/g, '')]
+        return [p.address]
       }, []))
     }
     if (flags.destroy && flags['refresh-only']) diags.push(err('Incompatible plan mode options', 'The -destroy and -refresh-only options are mutually-exclusive.'))
@@ -406,36 +439,60 @@ export class Workspace {
     if (providers) this.checkProviders(root)
     return { root, warnings: diags }
   }
+  unknownBackend(root, summary) {
+    const { type, block } = root.backend
+    if (REAL_BACKENDS.includes(type)) return notHere(`The backend "${type}" is real, but it`, 'It offers "local", "s3" and "http".', block.labelRanges[0])
+    return err(summary, `There is no backend type named "${type}".`, block.labelRanges[0])
+  }
   backendConfig(root, extra = [], ctxDiags = null) {
     if (!root.backend) return null
     const { type, block } = root.backend
     const spec = BACKENDS[type]
-    if (!spec) fail(ctxDiags ? 'Unsupported backend type' : 'Invalid backend type', `There is no backend type named "${type}".`, root.backend.block.labelRanges[0])
+    if (!spec) throw new TfError(this.unknownBackend(root, ctxDiags ? 'Unsupported backend type' : 'Invalid backend type'))
     const diags = []
     const config = {}
+    const names = Object.keys(spec)
+    for (const c of block.body.blocks) diags.push(unsupportedBlock(c, spec, [], 'backend'))
     for (const [n, a] of block.body.attrs) {
-      if (!(n in spec)) { diags.push(err('Unsupported argument', `An argument named "${n}" is not expected here.${didYouMean(n, Object.keys(spec))}`, a.nameRange)); continue }
+      if (!(n in spec)) { diags.push(unsupportedArg(n, a, names.filter(k => !block.body.attrs.has(k)), [], `backend ${type}`)); continue }
       const v = collect(diags, () => evalExpr(a.expr, NO_REFS))
-      if (v) config[n] = toJS(v)
+      if (!v) continue
+      try { config[n] = toJS(convert(v, spec[n].replace('!', ''))) } catch (e) {
+        if (!(e instanceof ConvError)) throw e
+        diags.push(err('Incorrect attribute value type', `Inappropriate value for attribute "${n}": ${e.message}.`, a.expr.range))
+      }
+      if (config[n] === null) delete config[n]
     }
     for (const kv of extra) {
       const m = /^([\w-]+)=([\s\S]*)$/.exec(kv)
       if (!m || !(m[1] in spec)) { diags.push(err('Invalid backend configuration argument', `The backend configuration argument "${m?.[1] ?? kv}" given on the command line is not expected for the selected backend type.`)); continue }
       config[m[1]] = m[2] === 'true' ? true : m[2] === 'false' ? false : m[2]
     }
+    if (diags.length) throw new TfError(diags)
     if (ctxDiags) {
-      for (const [n, req] of Object.entries(spec)) {
-        if (!req || config[n]) continue
-        if (n === 'region') diags.push(err('Missing region value', 'The "region" attribute or the "AWS_REGION" or "AWS_DEFAULT_REGION" environment variables must be set.', block.openRange))
-        else diags.push(err('Missing Required Value', `The attribute "${n}" is required by the backend.\n\nRefer to the backend documentation for additional information which attributes are required.`, block.openRange))
+      const where = n => block.body.attrs.get(n)?.expr.range ?? block.openRange
+      const empty = n => config[n] !== undefined && !String(config[n]).trim()
+      const invalid = (n, d) => diags.push(err('Invalid Value', d, where(n)))
+      for (const n of names.filter(k => spec[k].endsWith('!'))) {
+        if (n === 'region' ? !config[n] && !this.env.AWS_REGION && !this.env.AWS_DEFAULT_REGION : config[n] === undefined) diags.push(n === 'region' ? err('Missing region value', 'The "region" attribute or the "AWS_REGION" or "AWS_DEFAULT_REGION" environment variables must be set.', where(n)) : err('Missing Required Value', `The attribute "${n}" is required by the backend.\n\nRefer to the backend documentation for additional information which attributes are required.`, block.openRange))
+        else if (n !== 'region' && empty(n)) invalid(n, 'The value cannot be empty or all whitespace')
       }
+      if (type === 's3' && config.key) {
+        if (/^\/|\/$/.test(config.key)) invalid('key', 'The value must not start or end with "/"')
+        if (config.key.includes('//')) invalid('key', 'Value must not contain "//"')
+      }
+      if (type === 'local' && config.path === '') diags.push(err('Invalid local state file path', 'The "path" attribute value must not be empty.', where('path')))
+      if (type === 'local' && config.workspace_dir === '') diags.push(err('Invalid local workspace directory path', 'The "workspace_dir" attribute value must not be empty.', where('workspace_dir')))
+      if (type === 's3' && !diags.length && !config.skip_region_validation && config.region && !AWS_REGIONS.has(config.region)) diags.push(err('Invalid region value', `Invalid AWS Region: ${config.region}`, where('region')))
     }
     if (diags.length) throw new TfError(diags)
     return { type, config }
   }
   checkBackend(root) {
-    const want = this.backendConfig(root)
     const have = this.meta.backend
+    const broken = []
+    const want = collect(broken, () => this.backendConfig(root), null) ?? (root.backend ? { type: root.backend.type, config: {} } : null)
+    if (broken.some(d => d.summary === 'Invalid backend type')) throw new TfError(broken)
     const reason = !want && !have ? null
       : !have ? `Initial configuration of the requested backend "${want.type}"`
         : !want ? `Unsetting the previously set backend "${have.type}"`
@@ -559,7 +616,7 @@ export class Workspace {
       else raw.set(n, { text: v.slice(i + 1), from: 'cli' })
     }
     if (diags.some(d => d.severity === 'error')) {
-      if (PROMPTS_HELP.includes(ctx.cmd) && FLAGS[ctx.cmd]?.includes('var')) diags.at(-1).helpFor = ctx.cmd
+      if (ctx.cmd !== 'validate' && PROMPTS_HELP.includes(ctx.cmd) && FLAGS[ctx.cmd]?.includes('var')) diags.at(-1).helpFor = ctx.cmd
       throw new TfError(diags)
     }
     return raw
@@ -624,7 +681,7 @@ export class Workspace {
       })
     }
     ev.vars = out
-    for (const v of root.variables.values()) if (out.has(v.name)) collect(diags, () => { ev.checkVariable(v, out.get(v.name), ev.rootInst); bad.delete(v.name) })
+    for (const v of root.variables.values()) if (out.has(v.name)) collect(diags, () => { ev.checkVariable(v, out.get(v.name), ev.rootInst, undefined, v.validations.filter(c => !beyondVars(c))); bad.delete(v.name) })
     return { vars: out, diags, bad }
   }
 
@@ -652,16 +709,12 @@ export class Workspace {
     const fail2 = d => this.finishPlan(ctx, plan, [...diags, ...d], flags, null)
     // Without any object in the state there is nothing to destroy, and the values are not looked at.
     if (vr.diags.length && (mode === 'refresh-only' || (mode === 'destroy' && state.resources.length))) return fail2(vr.diags)
-    if (mode === 'normal') diags.push(...vr.diags) // the rest of the configuration is still planned
-    let moved = new Map()
-    if (mode === 'normal') {
-      const md = []
-      const m = applyMoves(insts, root, md)
-      this.stopOnErrors(ctx, md)
-      diags.push(...md)
-      insts = m.insts
-      moved = m.moved
-    }
+    if (mode === 'normal') diags.push(...wrong.filter(d => d.summary === 'Redundant ignore_changes element'), ...vr.diags) // the rest of the configuration is still planned
+    const moves = applyMoves(insts, root, diags)
+    insts = moves.insts
+    const { moved } = moves
+    if (flags.target.length) diags.push(...targetedMoves(moved, flags.target))
+    if (diags.some(d => d.severity === 'error' && !vr.diags.includes(d))) return fail2([])
     // Refresh. With -target only the targeted objects and their dependencies are read.
     const planner = new Planner({ root, graph, registry: this.registry, cloud: this.cloud, vars: vr.vars, badVars: vr.bad, prior: insts, moved, priorOutputs: state.outputs, targets: flags.target, replace: flags.replace, out: t => this.print(ctx, t, 'dim') })
     const scope = this.refreshScope(insts, graph, planner, flags.target, mode)
@@ -687,7 +740,6 @@ export class Workspace {
       plan.outputs = planner.outputs()
       diags.push(...planner.diags, ...(flags.target.length ? [] : checkBlocks(ev)))
     } else {
-      planner.imports = this.importMap(root, planner.ev)
       const p = planner.run()
       if (planner.unread.size) ctx.lines = ctx.lines.filter(l => ![...planner.unread].some(a => l.text.startsWith(`${a}: Refreshing state...`)))
       plan.actions = p.actions
@@ -696,6 +748,9 @@ export class Workspace {
       for (const a of p.actions) if (a.mode === 'data' && a.action === 'no-op') insts.set(a.address, { module: a.module, mode: 'data', type: a.type, name: a.name, key: a.key, address: a.address, provider: `provider["${providerSource(a.res.mod, a.res.provider.name)}"]`, attrs: toJS(object(a.after)), sens: sensPaths(a.after), deps: [] })
       for (const a of planner.droppedData ?? []) insts.delete(a)
     }
+    const moveErrors = validateMoves(root, planner.ev)
+    if (moveErrors.length) { this.stopOnErrors(ctx, [...diags.filter(d => d.severity === 'warning'), ...moveErrors]) }
+    if (moves.blocked.size && !diags.some(d => d.severity === 'error')) diags.push(blockedWarning(moves.blocked))
     plan.usedAttrs = usedAttributes(plan, graph)
     const record = {
       v: 1, mode, files: { ...this.files }, modules: clone(this.meta.modules), base: { serial: state.serial, lineage: state.lineage },
@@ -727,11 +782,6 @@ export class Workspace {
       for (const i of all) if (!hit.has(i.address) && [...hit].some(h => i.deps.includes(configAddr(h)))) { hit.add(i.address); grew = true }
     }
     return a => hit.has(a)
-  }
-  importMap(root, ev) {
-    const out = new Map()
-    for (const i of root.imports) out.set(i.to, toJS(convert(ev.eval(i.id, ev.rootInst), 'string')))
-    return out
   }
   /** Evaluator that answers resource references from state. */
   stateEvaluator(root, insts, vars) {
@@ -846,8 +896,12 @@ export class Workspace {
       }
       if (ctx.cmd === 'destroy') fail('Destroy can\'t be called with a plan file', `If this plan was created using plan -destroy, apply it using:\n  terraform apply ${JSON.stringify(args[0])}`)
       const { root } = self.ready(ctx)
+      if (flags.destroy && rec.mode !== 'destroy') ctx.modeWarning = warn("Can't change plan mode when applying a saved plan", 'The -destroy flag was supplied to the apply command, but the plan file was not created with the -destroy flag. This flag will be ignored and won\'t influence the apply operation.')
+      ctx.release = self.acquire('OperationTypeApply', flags)
+      const now = self.readState()
+      if (now.serial !== rec.base.serial || now.lineage !== rec.base.lineage) fail('Saved plan is stale', 'The given plan file can no longer be applied because the state was changed by another operation after the plan was created.')
       const undeclared = self.undeclared(given, root.variables)
-      ctx.held = undeclared.filter(d => d.severity === 'warning')
+      ctx.held = [...(ctx.modeWarning ? [ctx.modeWarning] : []), ...undeclared.filter(d => d.severity === 'warning')]
       const diags = undeclared.filter(d => d.severity === 'error')
       for (const [n, g] of given) {
         const planned = rec.vars[n]
@@ -857,9 +911,6 @@ export class Workspace {
         if (val !== undefined && JSON.stringify(val) !== JSON.stringify(planned.value)) diags.push(err('Can\'t change variable when applying a saved plan', `The variable ${n} cannot be set using the -var and -var-file options when applying a saved plan file, because a saved plan includes the variable values that were set when it was created. The saved plan specifies ${show(planned.value)} as the value whereas during apply the value ${show(val)} was ${g.from === 'cli' ? 'set using the -var option' : 'set from a file'}. To declare an ephemeral variable which is not saved in the plan file, use ephemeral = true.`, root.variables.get(n).block.hdrRange))
       }
       self.stopOnErrors(ctx, diags)
-      ctx.release = self.acquire('OperationTypeApply', flags)
-      const now = self.readState()
-      if (now.serial !== rec.base.serial || now.lineage !== rec.base.lineage) fail('Saved plan is stale', 'The given plan file can no longer be applied because the state was changed by another operation after the plan was created.')
       ctx.extra.plan = rec.plan
       yield* self.execute(ctx, { ...flags, saved: true }, rec.mode, clone(rec))
     })
@@ -879,11 +930,12 @@ export class Workspace {
   * cmdValidate(ctx, flags, args) {
     const dir = args.length ? joinPath('', args[0]) : ''
     if (dir === null || (dir && !Object.keys(this.files).some(f => f.startsWith(`${dir}/`)))) fail('Failed to read module directory', `Module directory ${args[0]} does not exist or cannot be read.`)
-    const given = this.givenVariables(ctx, { var: [] })
+    const given = this.givenVariables(ctx, flags)
     ctx.sources = { ...ctx.sources, ...parseFiles(this.files) }
     const { root, diags } = loadConfig(ctx.sources, this.meta.modules ?? {}, dir)
-    if (!diags.some(d => d.severity === 'error')) diags.push(...this.undeclared(given, root.variables).filter(d => d.severity === 'warning'))
+    if (!diags.some(d => d.severity === 'error')) diags.push(...this.undeclared(given, root.variables))
     if (!diags.some(d => d.severity === 'error')) {
+      if (root.backend && !BACKENDS[root.backend.type]) diags.push(this.unknownBackend(root, 'Unsupported backend type'))
       collect(diags, () => this.checkProviders(root, true))
       if (!diags.some(d => d.severity === 'error')) diags.push(...validateConfig(root, this.registry, buildGraph(root), findCycles, nodeLabel))
     }
@@ -914,29 +966,41 @@ export class Workspace {
     const backend = flags.backend !== false
     if (backend && !unreadable.length) this.print(ctx, 'Initializing the backend...')
     const early = [...rootDiags.filter(d => d.severity === 'error' && d.phase !== 'modules'), ...unreadable]
+    const core = early.filter(d => d.fatal)
+    const wrong = []
+    if (backend && !unreadable.length && !core.length) {
+      try { yield* this.initBackend(ctx, root, flags) } catch (e) {
+        if (!(e instanceof TfError)) throw e
+        wrong.push(...e.diags)
+        if (ctx.lines.at(-1)?.text === '') ctx.lines.pop()
+      }
+    }
+    // With modules to install, the errors come from the installer, which has no introduction.
+    if (root.calls.size && !core.length && !unreadable.length) this.initModules(ctx, root, diags)
     if (early.length) {
       ctx.lines.push({ text: '', cls: 'plain' })
-      const core = early.filter(d => d.fatal)
       if (!core.length) {
-        this.report(ctx, [err('Terraform encountered problems during initialisation, including problems with the configuration, described below.', 'The Terraform configuration must be valid before initialization so that Terraform can determine which modules and providers need to be installed.')])
+        const intro = err('Terraform encountered problems during initialisation, including problems with the configuration, described below.', 'The Terraform configuration must be valid before initialization so that Terraform can determine which modules and providers need to be installed.')
+        if (wrong.some(d => !d.range)) { this.report(ctx, wrong.filter(d => !d.range)); wrong.splice(0, wrong.length, ...wrong.filter(d => d.range)) }
+        this.report(ctx, [intro])
         // The introduction is not a problem of its own.
         ctx.diagnostics.pop()
         ctx.lines.splice(0, ctx.lines.length, ...ctx.lines.flatMap(l => (/^(│ )?Error: Terraform encountered problems/.test(l.text) ? [{ ...l, text: l.text.replace(/ with the configuration, described below\.$/, '') }, { ...l, text: `${/^│ /.test(l.text) ? '│ ' : ''}with the configuration, described below.` }] : [l])))
         ctx.lines.push({ text: '', cls: 'plain' })
       }
-      this.report(ctx, core.length ? core : early)
+      this.report(ctx, core.length ? core : [...wrong, ...early])
       throw new Exit(1)
     }
-    if (backend) yield* this.initBackend(ctx, root, flags)
-    if (root.calls.size) this.initModules(ctx, root, diags)
+    if (wrong.length) { ctx.lines.push({ text: '', cls: 'plain' }); throw new TfError(wrong) }
     this.initProviders(ctx, root, flags)
     this.meta.initialized = true
-    this.report(ctx, [...diags.filter(d => d.severity === 'warning'), ...this.undeclared(given, root.variables).filter(d => d.severity === 'warning')])
+    this.report(ctx, [...(ctx.extraDiags ?? []), ...diags.filter(d => d.severity === 'warning'), ...this.undeclared(given, root.variables).filter(d => d.severity === 'warning')])
     this.print(ctx, '\nTerraform has been successfully initialized!\n\nYou may now begin working with Terraform. Try running "terraform plan" to see\nany changes that are required for your infrastructure. All Terraform commands\nshould now work.\n\nIf you ever set or change modules or backend configuration for Terraform,\nrerun this command to reinitialize your working directory. If you forget, other\ncommands will detect it and remind you to do so if necessary.')
   }
   * initBackend(ctx, root, flags) {
     let want
     try { want = this.backendConfig(root, flags['backend-config'] ?? [], []) } catch (e) { ctx.lines.push({ text: '', cls: 'plain' }); throw e }
+    if (!want && flags['backend-config']) ctx.extraDiags = [warn('Missing backend configuration', '-backend-config was used without a "backend" block in the configuration.\n\nIf you intended to override the default local backend configuration,\nno action is required, but you may add an explicit backend block to your\nconfiguration to clear this warning:\n\nterraform {\n  backend "local" {}\n}\n\nHowever, if you intended to override a defined backend, please verify that\nthe backend configuration is present and valid.\n')]
     if (want && flags['backend-config']) want.extra = flags['backend-config'].map(x => x.split('=')[0])
     const have = this.meta.backend
     if (want?.type === 's3' && this.buckets && !this.buckets.includes(want.config.bucket)) { ctx.lines.push({ text: '', cls: 'plain' }); fail('Error inspecting states in the "s3" backend:', `    S3 bucket "${want.config.bucket}" does not exist.\n\nThe referenced S3 bucket must have been previously created. If the S3 bucket\nwas created within the last minute, please wait for a minute or two and try\nagain.`) }
@@ -983,7 +1047,7 @@ export class Workspace {
     const next = {}
     for (const m of root.walk()) {
       for (const c of m.calls.values()) {
-        if (c.unreadable) this.print(ctx, `- ${c.key} in `)
+        if (c.unreadable !== undefined) this.print(ctx, `- ${c.key} in ${c.unreadable}`)
         if (!c.child) continue
         next[c.key] = c.source
         if (old[c.key] !== c.source) this.print(ctx, `- ${c.key} in ${joinPath(m.dir, c.source)}`)
@@ -1179,7 +1243,7 @@ export class Workspace {
       const single = hit.length === 1 && hit[0].address === from
       if (!pf.moduleOnly && !single && pt.key !== undefined) fail('Invalid target address', `Cannot move ${from} to ${to}: the source is a whole resource (not a resource instance) so the target must also be a whole resource.`)
       if (!pf.moduleOnly && (pf.mode !== pt.mode || pf.type !== pt.type)) fail('Invalid state move request', `Cannot move ${from} to ${to}: ${pf.mode !== pt.mode ? `a ${pf.mode} resource can be moved only to another ${pf.mode} resource address` : 'resource types don\'t match'}.`)
-      if ([...insts.keys()].some(a => !hit.some(h => h.address === a) && (a === to || (single ? false : covers(to, a))))) {
+      if ([...insts.keys()].some(a => (from === to || !hit.some(h => h.address === a)) && (a === to || (single ? false : covers(to, a))))) {
         if (pf.moduleOnly) { self.print(ctx, 'Error moving state: destination module already exists\n\nPlease ensure your addresses and state paths are valid. No\nstate was persisted. Your existing states are untouched.', 'err'); throw new Exit(1) }
         fail('Invalid target address', `Cannot move to ${to}: there is already a resource${single ? ' instance' : ''} at that address in the current state.`)
       }
@@ -1228,19 +1292,23 @@ export class Workspace {
     const [addr, id] = args
     ctx.sources = { ...ctx.sources, '<import-address>': { text: addr } }
     let p
-    try { p = importAddress(addr) } catch (e) {
+    try {
+      p = importAddress(addr)
+      if (p.moduleOnly) fail('Invalid address', 'A resource instance address is required here. The module path must be followed by a resource instance specification.', wholeAddress(addr))
+    } catch (e) {
       if (!(e instanceof TfError)) throw e
       this.report(ctx, e.diags)
       this.print(ctx, '\nFor information on valid syntax, see:\nhttps://developer.hashicorp.com/terraform/cli/state/resource-addressing', 'plain')
       throw new Exit(1)
     }
-    if (p.moduleOnly || p.mode === 'data') fail('Invalid address', 'A managed resource address is required. Importing into a data resource or a module is not allowed.')
+    if (p.mode === 'data') { this.print(ctx, 'Error: A managed resource address is required. Importing into a data resource is not allowed.', 'err'); throw new Exit(1) }
     const self = this
     yield* this.guarded(ctx, function* () {
       const given = self.givenVariables(ctx, flags)
       const { root } = self.ready(ctx)
       const mod = [...root.walk()].find(m => m.addr === configAddr(p.module))
-      const res = mod?.resources.get(`${p.type}.${p.name}`)
+      if (!mod) fail('Import to non-existent module', `${p.module} is not defined in the configuration. Please add configuration for this module before importing into it.`)
+      const res = mod.resources.get(`${p.type}.${p.name}`)
       if (!res) {
         const early = self.undeclared(given, root.variables)
         if (early.length) { self.report(ctx, early); self.print(ctx, '') }
@@ -1249,18 +1317,19 @@ export class Workspace {
       }
       const { raw } = yield* self.variables(ctx, root, flags, given)
       ctx.release = self.acquire('OperationTypeImport', flags)
-      const graph = buildGraph(root)
-      self.stopOnErrors(ctx, validateConfig(root, self.registry, graph, findCycles, nodeLabel))
       const st = self.readState()
       const insts = instancesOf(st)
       const src = providerSource(mod, res.provider.name)
       const def = self.registry.get(src).resources[p.type]
+      const vr = self.finalVariables(root, raw, new Evaluator({ root, registry: self.registry }))
+      self.stopOnErrors(ctx, vr.diags)
+      const ev = self.stateEvaluator(root, insts, vr.vars)
+      const at = [...ev.instances()].find(mi => mi.path === p.module)
+      if (!at || !ev.expand(at, res).some(r => r.key === p.key)) fail('Configuration for import target does not exist', `The configuration for the given import ${addr} does not exist. All target instances must have an associated configuration to be imported.`)
       self.print(ctx, `${addr}: Importing from ID "${id}"...`, 'step')
-      const { diags } = self.finalVariables(root, raw, new Evaluator({ root, registry: self.registry }))
-      self.stopOnErrors(ctx, diags)
       self.print(ctx, `${addr}: Import prepared!\n  Prepared ${p.type} for import`, 'step')
       if (insts.has(addr)) fail('Resource already managed by Terraform', `Terraform is already managing a remote object for ${addr}. To import to this address you must first remove the existing object from the state.`)
-      self.print(ctx, `${addr}: Refreshing state... [id=${id}]`, 'dim')
+      self.print(ctx, `${addr}: Refreshing state...${id ? ` [id=${id}]` : ''}`, 'dim')
       const obj = def.virtual ? { attrs: { id }, type: p.type } : self.cloud.get(id)
       if (!obj || obj.type !== p.type) fail('Cannot import non-existent remote object', `While attempting to import an existing object to "${addr}", the provider detected that no object exists with the given id. Only pre-existing objects can be imported; check that the id is correct and that it is associated with the provider's configured region or endpoint, or use "terraform apply" to create a new remote object for this resource.`)
       insts.set(addr, { module: p.module, mode: 'managed', type: p.type, name: p.name, key: p.key, address: addr, provider: `provider["${src}"]`, attrs: Object.fromEntries(Object.keys(def.attrs).map(n => [n, obj.attrs[n] ?? null])), sens: [], deps: [] })
@@ -1319,11 +1388,12 @@ export class Workspace {
     const g = buildGraph(root)
     this.stopOnErrors(ctx, findCycles(g).map(c => err(`Cycle:\n${c.map(id => `  ${nodeLabel(g.nodes.get(id))}`).join('\n')}`, '')))
     const ui = uiGraph(g)
-    const res = ui.nodes.filter(n => n.kind === 'resource' || n.kind === 'data').map(n => n.id).sort()
+    const stray = root.imports.filter(i => !i.target.module && !g.nodes.has(i.config)).map(i => i.config)
+    const res = [...ui.nodes.filter(n => n.kind === 'resource' || n.kind === 'data').map(n => n.id), ...stray].sort()
     const reach = id => { const seen = new Set(); const out = new Set(); const go = v => { for (const e of ui.edges) if (e.from === v && !seen.has(e.to)) { seen.add(e.to); if (res.includes(e.to)) out.add(e.to); else go(e.to) } }; go(id); return [...out].sort() }
     const mods = [...root.walk()].filter(m => m.addr && m.resources.size)
     const label = (r, m) => `"${r}" [label="${m ? r.slice(m.length + 1) : r}"];\n`
-    const own = res.filter(r => !g.nodes.get(r).mod.addr).map(r => `  ${label(r)}`).join('')
+    const own = res.filter(r => !g.nodes.get(r)?.mod.addr).map(r => `  ${label(r)}`).join('')
     const clusters = mods.map(m => `  subgraph "cluster_${m.addr}" {\n    label = "${m.addr}"\n    fontname = "sans-serif"\n${[...m.resources.values()].map(r => r.addr).sort().map(r => `    ${label(r, m.addr)}`).join('')}  }\n`).join('')
     const empty = res.length ? '' : '  /* This configuration does not contain any resources.         */\n  /* For a more detailed graph, try: terraform graph -type=plan */\n'
     this.print(ctx, `digraph G {\n  rankdir = "RL";\n  node [shape = rect, fontname = "sans-serif"];\n${empty}${own}${clusters}${res.flatMap(r => reach(r).map(d => `  "${r}" -> "${d}";\n`)).join('')}}`, 'plain')
@@ -1385,17 +1455,17 @@ export class Workspace {
 
   // --- persistence
   serialize() {
-    const { files, who, env, runs, meta, plans, buckets } = this
+    const { files, who, env, shellVars, runs, meta, plans, buckets } = this
     const states = l => Object.fromEntries(Object.entries(l).map(([k, b]) => [k, b.serialize()]))
     const dirs = Object.fromEntries(Object.entries(this.dirs).map(([k, d]) => [k, { ...d, localStates: states(d.localStates) }]))
-    return clone({ files, who, env, runs, meta, plans, buckets, dirs, localStates: states(this.localStates) })
+    return clone({ files, who, env, shellVars, runs, meta, plans, buckets, dirs, localStates: states(this.localStates) })
   }
   static restore(d, { registry, cloud, backends, clock } = {}) {
     const c = clone(d)
     const ws = new Workspace({ files: c.files, who: c.who, env: c.env, buckets: c.buckets, registry, cloud, backends, clock })
     const states = l => Object.fromEntries(Object.entries(l).map(([k, b]) => [k, Backend.restore(b)]))
     const dirs = Object.fromEntries(Object.entries(c.dirs ?? {}).map(([k, x]) => [k, { ...x, localStates: states(x.localStates) }]))
-    Object.assign(ws, { runs: c.runs, meta: c.meta, plans: c.plans, dirs, localStates: states(c.localStates) })
+    Object.assign(ws, { runs: c.runs, shellVars: c.shellVars ?? {}, meta: c.meta, plans: c.plans, dirs, localStates: states(c.localStates) })
     return ws
   }
 }
@@ -1427,17 +1497,17 @@ const NO_STATE = 'No state file was found!\n\nState management commands require 
 const ADDRESS_LINE = { file: '', start: { line: 1, col: 1, off: 0 }, end: { line: 1, col: 1, off: 0 } }
 function stateAddress(text) {
   try { return parseAddress(text, 'address') } catch (e) {
-    if (e instanceof TfError) throw new TfError(e.diags.map(d => ({ ...d, summary: 'Invalid address', range: ADDRESS_LINE })))
+    if (e instanceof TfError) throw new TfError(e.diags.map(d => ({ ...d, summary: d.title ?? 'Invalid address', range: ADDRESS_LINE })))
     throw e
   }
 }
 function importAddress(text) {
   try { return parseAddress(text, 'address') } catch (e) {
     if (!(e instanceof TfError)) throw e
-    const at = { file: '<import-address>', start: { line: 1, col: 1, off: 0 }, end: { line: 1, col: text.length + 1, off: text.length } }
-    throw new TfError(e.diags.map(d => ({ ...d, summary: 'Invalid address', range: at })))
+    throw new TfError(e.diags.map(d => ({ ...d, summary: d.title ?? 'Invalid address', range: wholeAddress(text) })))
   }
 }
+const wholeAddress = text => ({ file: '<import-address>', start: { line: 1, col: 1, off: 0 }, end: { line: 1, col: text.length + 1, off: text.length } })
 /** How Go's encoding/json describes text that is not JSON, and where. */
 function badJSON(text) {
   const from = text.search(/[^ \t\r\n]/)

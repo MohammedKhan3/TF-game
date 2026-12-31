@@ -1,6 +1,6 @@
 // Toys and machines of the Broken Blueprint Factory: stampers, the hoist, the shift bell, a key on a lamp, a scratched T.
 import { TAU, TILE, alpha, approach, clamp, damp, dot, glow, line, linear, poly, rr, shade, smooth } from '../../engine/util.js'
-import { defineEntity, test } from '../entities.js'
+import { ENTITIES, defineEntity, test } from '../entities.js'
 
 const IRON = '#6f6259'
 const steel = (g, y0, y1, c = IRON) => linear(g, 0, y0, 0, y1, [shade(c, 0.28), c, shade(c, -0.55)])
@@ -145,4 +145,39 @@ defineEntity('scratch', {
     g.translate(at.x, at.y); g.strokeStyle = '#3a1c0c'; g.lineWidth = 1.7; g.lineCap = 'round'
     if (k > 0) line(g, -3.4, -4, -3.4 + 6.8 * Math.min(1, k * 2), -4.6); if (k > 0.5) line(g, 0, -4, 0.4, -4 + 9 * (k - 0.5) * 2)
   },
+})
+
+/**
+ * Numbers on brass, one to a lamp, while a plan would move them along: each leaves the hook it hangs over for the next one, and the one
+ * that is left over drops. show([{n, from, to}]) starts it, with what the plan says; to = null is the one that goes.
+ */
+defineEntity('number-tags', {
+  area: true,
+  init(e, w) { e.show = list => { e.on = list.length > 0; e.list = [...list].sort((a, b) => b.n - a.n); e.c = 0; e.plan = w.ghosts[0]?.ghost } },
+  update(e, dt, w) {
+    if (!e.on) return
+    e.c += dt
+    if (e.c > 14 || (e.plan && w.ghosts[0]?.ghost !== e.plan)) { e.on = false; return }
+    const k = Math.floor((e.c - 1.2) / 0.2); if (k !== e.click && k >= 0 && k < e.list.length) w.sound('tick'); e.click = k
+  },
+  /** Where each number is now: [tag, x, y, alpha]. The last of the row moves first, to make room. */
+  spots(e, w) {
+    const over = site => { const a = lampAt(w, site); return a && [a.def.x, 17.9 * TILE] }
+    return e.list.map((q, i) => {
+      const [x, y] = over(q.from) ?? [0, 0]; const k = smooth(clamp((e.c - 1.2 - i * 0.2) / 0.9, 0, 1)); const at = Math.min(1, e.c * 2.5) * Math.min(1, 14 - e.c)
+      if (!q.to) { const f = clamp((e.c - 1.2 - i * 0.2) / 1.1, 0, 1); return [q, x + f * 26, y - Math.sin(f * 2) * 34 + f * f * 190, at * (1 - f)] }
+      const [x1] = over(q.to); return [q, x + (x1 - x) * k, y - Math.sin(k * Math.PI) * 30, at]
+    })
+  },
+  draw(g, e, w) {
+    if (!e.on) return
+    for (const [q, x, y, a] of ENTITIES['number-tags'].spots(e, w)) {
+      if (a < 0.02) continue
+      g.save(); g.globalAlpha = a; g.translate(x, y); g.rotate(Math.sin(w.t * 2 + q.n) * 0.06)
+      g.strokeStyle = '#1b100c'; g.lineWidth = 2; line(g, 0, -34, 0, -17)
+      g.fillStyle = '#2a170c'; dot(g, 0, 1.5, 21); g.fillStyle = linear(g, -18, -18, 18, 18, ['#ffe9b0', '#e0ae4e', '#9a6a28']); dot(g, 0, 0, 19); g.strokeStyle = '#5c3a14'; g.lineWidth = 1.6; g.beginPath(); g.arc(0, 0, 15, 0, TAU); g.stroke()
+      g.fillStyle = '#2a170c'; g.font = '700 23px "Arial Narrow", Impact, sans-serif'; g.textAlign = 'center'; g.fillText(String(q.n), 0, 8); g.restore()
+    }
+  },
+  lights: (e, w) => (e.on ? ENTITIES['number-tags'].spots(e, w).map(([, x, y, a]) => ({ x, y, r: 62, color: '#ffe0a0', power: 0.95 * a, glow: 0.12 })) : []),
 })

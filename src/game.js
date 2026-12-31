@@ -295,7 +295,7 @@ export class Game {
     this.ui.planbar.classList.remove('stale')
     const fresh = r.plan && r.ok && !r.steps
     if (r.prompt?.kind === 'approve') this.asked = r.plan
-    if (r.steps?.length || (fresh && !r.prompt)) this.director.overtaken()
+    if (r.steps?.length || (fresh && !r.prompt)) this.director.overtaken(!!r.steps?.length)
     if (fresh) {
       const n = this.world.showPlan(r.plan)
       const { add, change, destroy } = r.plan.summary
@@ -434,7 +434,7 @@ export class Game {
   }
   /** A key that was meant for the last line of talk never cuts a scene: confirm keys wake up after 1.5 s, and never for a closing shot. */
   get canAdvance() { const c = this.cinematic; return !c.c.firm && c.total >= 1.5 }
-  showCaption() { const s = this.cinematic?.c.shots[this.cinematic.i]; this.ui.caption.hidden = !s?.caption; if (s?.caption) { this.ui.caption.replaceChildren(...(s.who ? [h('b', { style: `color:${PEOPLE[s.who].color}` }, PEOPLE[s.who].name.split(' ')[0])] : []), s.caption); this.ui.caption.classList.remove('in'); void this.ui.caption.offsetWidth; this.ui.caption.classList.add('in') } }
+  showCaption() { const s = this.cinematic?.c.shots[this.cinematic.i]; this.ui.caption.hidden = !s?.caption; if (s?.caption) { this.ui.caption.replaceChildren(...(s.who ? [h('b', { style: `color:${PEOPLE[s.who].color}` }, PEOPLE[s.who].name.split(' ')[0]), ' '] : []), s.caption); this.ui.caption.classList.remove('in'); void this.ui.caption.offsetWidth; this.ui.caption.classList.add('in') } }
   skipCinematic() { const c = this.cinematic; if (!c) return; this.cinematic = null; this.ui.caption.hidden = true; this.ui.skipEl.hidden = true; this.fade = 1; this.fadeGoal = 0; if (c.c.mood) this.audio.setMood({ ...this.world.th.music, ...this.level.music }); c.done?.() }
   updateCinematic(dt) { const c = this.cinematic; c.t += dt; c.total += dt; if (c.t >= c.c.shots[c.i].dur) { c.i++; c.t = 0; if (c.i >= c.c.shots.length) this.skipCinematic(); else this.showCaption() } }
 

@@ -64,7 +64,7 @@ export async function journey(t, { begun = false } = {}) {
   await k.walk(91.2, 0.25); await t.hold('ArrowRight', 260); await until(s => /subtraction|hundred/.test(s.dialogue?.text ?? ''), { why: 'the letter', max: 20_000, every: 50 }); await step(700); await show('15-letter'); await k.settle()
   await k.walk(110); await step(700); await show('16-gate')
   await k.walk(116.2, 0.3); await t.hold('ArrowRight', 260); await until(s => /Idony/.test(s.dialogue?.text ?? ''), { why: 'Thole', max: 20_000, every: 50 }); await step(900); await show('17-thole')
-  await until(async s => { if (/in my case/.test(s.dialogue?.text ?? '')) return true; if (s.dialogue) await page.keyboard.press('e'); return false }, { why: 'what the trophy room told', max: 30_000, every: 120 })
+  await until(async s => { if (/seen the blank/.test(s.dialogue?.text ?? '')) return true; if (s.dialogue) await page.keyboard.press('e'); return false }, { why: 'what the trophy room told', max: 30_000, every: 120 })
   await quest(t, 'There is a folder on his shelf.'); await k.settle()
   await k.walk(122.8); await k.use(); await k.read(); await quest(t, 'There was a folder that would not open.'); await k.settle()
   await k.walk(125); await k.use(); await step(700); await k.settle(); await until(s => s.slate.open, { why: 'the page next' }); assert.equal((await state()).activeWs, 'next')

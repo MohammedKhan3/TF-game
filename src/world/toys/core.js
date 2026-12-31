@@ -1,6 +1,6 @@
 // Things that behave in the Core: the heart that knows which sectors stand, the light-rail, the lake behind its wall, a fog that can
 // change its mind, and somebody on the far bank who adds a course by hand.
-import { TILE, alpha, approach, dot, glow, line, linear, mix, rr } from '../../engine/util.js'
+import { TILE, alpha, approach, clamp, dot, glow, line, linear, mix, poly, radial, rr, smooth } from '../../engine/util.js'
 import { sectors } from '../../content/configs/ch08.js'
 import { at, cabled } from '../../content/configs/geometry.js'
 import { BEACON } from '../art/ch08.js'
@@ -80,6 +80,51 @@ defineEntity('waver', {
   update(e, dt) { e.t = (e.t ?? 0) + dt },
   draw(g, e, w) { const y = px(86 - (w.wall ?? 14)); g.save(); g.translate(e.x, y); g.scale(0.8, 0.8); drawPerson(g, 'joss', 0, 0, { t: w.t, face: 1 }); g.strokeStyle = '#6a5a34'; g.lineWidth = 4.6; g.lineCap = 'round'; const a = -1.1 + Math.sin(w.t * 8) * 0.4; line(g, 4, -34, 4 + Math.cos(a) * 18, -34 + Math.sin(a) * 18); g.restore(); glow(g, e.x - 14, y - 16, 40, '#ffcf7a', 0.8) },
   light: (e, w) => ({ x: e.x, y: px(86 - (w.wall ?? 14)) - 20, r: 90, color: '#ffcf7a', power: 0.8, glow: 0.5 }),
+})
+// The great lamp of Small Hours. All night it stands lit; when it burns low it comes down its chain to be filled, and somebody lights it
+// again (flags ch8.low, ch8.filled, ch8.kindled). Up it goes, and its beam comes round from the east until it lies across the Reach.
+const WEST = -Math.PI + 0.09
+defineEntity('beacon', {
+  init(e) { [e.x, e.top] = BEACON; e.w = 84; e.h = 70; e.up = 1; e.fire = 1; e.beam = 1; e.turn = 1 },
+  update(e, dt, w) {
+    const f = w.flags; const low = !!f['ch8.low'] && !f['ch8.kindled']; const now = w.t < 0.6; const to = (k, goal, s) => { e[k] = now ? goal : approach(e[k], goal, dt / s) }
+    e.since = f['ch8.kindled'] ? (e.since ?? (now ? 99 : 0)) + dt : undefined
+    to('fire', low ? (f['ch8.filled'] ? 0 : 0.14) : 1, 1.1); to('up', low || (e.since ?? 99) < 1.6 ? 0 : 1, 3)
+    const free = !low && e.up > 0.98; to('beam', free ? 1 : 0, free ? 1.4 : 0.8)
+    if (!free) e.turn = 0; else to('turn', 1, 3.2)
+    // While it is being lit everybody looks the way it will point.
+    w.gaze = f['ch8.kindled'] ? -1 : 0
+    w.th.darkness += 0.13 * (1 - e.fire)
+    e.py = e.top + (1 - smooth(e.up)) * (e.y - 58 - e.top)
+  },
+  power: (e, w) => e.fire * (0.93 + 0.07 * Math.sin(w.t * 2.1) + (e.fire < 0.5 ? 0.3 * Math.sin(w.t * 13) * Math.sin(w.t * 5.3) : 0)),
+  draw(g, e, w) {
+    const x = e.x; const y = e.py ?? e.top; const p = ENTITIES.beacon.power(e, w); const far = w.flags['ch8.kindled'] ? 2700 : 900
+    g.strokeStyle = '#1a140f'; g.lineWidth = 2.4; line(g, x, e.top - 12, x, y - 14)
+    g.save(); g.globalCompositeOperation = 'lighter'; glow(g, x, y, 34 + 60 * p, '#ffcf7a', 0.9 * p)
+    if (e.beam > 0.01) {
+      const a = -0.35 + (WEST + 0.35 - (far > 1000 ? 0.05 : 0)) * smooth(e.turn) + Math.sin(w.t * 0.3) * 0.02; const l = far * smooth(e.beam); const s = far > 1000 ? 0.055 : 0.08
+      g.fillStyle = radial(g, x, y, l, [alpha('#ffe2a0', (far > 1000 ? 0.52 : 0.36) * e.beam), alpha('#ffcf7a', (far > 1000 ? 0.24 : 0.12) * e.beam), alpha('#ffcf7a', 0)]); const n = [Math.sin(a) * 9, -Math.cos(a) * 9]
+      poly(g, [[x + n[0], y + n[1]], [x + Math.cos(a + s) * l, y + Math.sin(a + s) * l], [x + Math.cos(a - s) * l, y + Math.sin(a - s) * l], [x - n[0], y - n[1]]]); g.fill()
+    }
+    g.restore()
+    g.fillStyle = mix('#3a2c26', '#fff6dc', clamp(p * 1.4, 0, 1)); dot(g, x, y, 11); if (p > 0.03) { g.fillStyle = alpha('#ffb04a', 0.9); dot(g, x, y + 3, 2 + 4 * p) }
+    g.strokeStyle = '#5b4030'; g.lineWidth = 3; g.strokeRect(x - 13, y - 15, 26, 28); g.fillStyle = '#5b4030'; g.fillRect(x - 17, y + 12, 34, 5); poly(g, [[x - 17, y - 14], [x, y - 25], [x + 17, y - 14]]); g.fill()
+    if (w.flags['ch8.low'] && !w.flags['ch8.filled']) { const q = x - 34; g.fillStyle = linear(g, q - 9, 0, q + 9, 0, ['#d8a860', '#8a5a2c', '#4a2f1c']); rr(g, q - 9, e.y - 20, 18, 20, 3); g.fill(); g.strokeStyle = '#c9954e'; g.lineWidth = 2.4; line(g, q + 8, e.y - 14, q + 19, e.y - 25); g.beginPath(); g.arc(q - 1, e.y - 21, 6, Math.PI, 0); g.stroke() }
+  },
+  light: (e, w) => ({ x: e.x, y: e.py ?? e.top, r: 120 + 190 * e.fire, color: '#ffcf7a', power: 0.25 + 0.65 * ENTITIES.beacon.power(e, w), glow: 0 }),
+  prompt: (e, w) => (!w.flags['ch8.offered'] || w.flags['ch8.kindled'] ? null : w.flags['ch8.filled'] ? 'Light it' : 'Fill it'),
+  use(e, w) { w.emit(w.flags['ch8.filled'] ? 'beacon:kindle' : 'beacon:fill') },
+})
+// The lamp Rusk brought over by hand, set down on the step between the two of them. There is a letter scratched in its cap.
+defineEntity('tee-lamp', {
+  hidden: (e, w) => !w.flags[e.from],
+  draw(g, e, w) {
+    const { x, y } = e; const b = 0.92 + 0.08 * Math.sin(w.t * 3.1); g.save(); g.globalCompositeOperation = 'lighter'; glow(g, x, y - 13, 44, '#ffb95a', 0.6 * b); g.restore()
+    g.fillStyle = '#6b4a2e'; g.fillRect(x - 9, y - 4, 18, 4); g.fillStyle = '#ffe6b0'; rr(g, x - 7, y - 20, 14, 16, 3); g.fill(); g.fillStyle = '#fff8e4'; dot(g, x, y - 11, 3.4); g.fillStyle = linear(g, x - 10, 0, x + 10, 0, ['#d8a860', '#a8702f', '#6b4322']); g.fillRect(x - 10, y - 32, 20, 13)
+    g.strokeStyle = '#d8a860'; g.lineWidth = 1.8; g.beginPath(); g.arc(x, y - 32, 6, Math.PI, 0); g.stroke(); g.strokeStyle = '#fff3cf'; g.lineWidth = 1.7; g.lineCap = 'round'; line(g, x - 4, y - 29.5, x + 3.6, y - 29); line(g, x, y - 29, x - 0.6, y - 21.6)
+  },
+  light: e => ({ x: e.x, y: e.y - 14, r: 90, color: '#ffb95a', power: 0.7, glow: 0.2 }),
 })
 // Fog in front of the far bank. It thins with the crossing and goes when somebody walks over; the light behind it is always there.
 defineEntity('fog-bank', {

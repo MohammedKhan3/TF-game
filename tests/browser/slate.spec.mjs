@@ -75,4 +75,13 @@ export default test => {
     await h.page.keyboard.press('Enter'); await h.step(200); await h.type('no')
     h.assert.match(await h.output(), /Apply cancelled/); h.assert.equal(bridge(await h.state()).real, null)
   })
+  test('values from the environment: in front of a command, export, unset', async h => {
+    await h.load(); await h.play(); await openSlate(h); await toTerminal(h)
+    await h.type('terraform init')
+    const code = async line => { await h.type(line); return h.output() }
+    await code('export TF_VAR_oak=7; export'); h.assert.match(await h.output(), /export TF_VAR_oak='7'/)
+    await code('clear'); await code('unset TF_VAR_oak && export && ls'); h.assert.match(await h.output(), /main\.tf/); h.assert.doesNotMatch(await h.output(), /TF_VAR_oak='7'/)
+    await code('TF_VAR_oak=7 terraform validate'); h.assert.match(await h.output(), /configuration is valid/)
+    await code('TF_LOG=debug terraform validate'); h.assert.match((await h.output()).replace(/\s+/g, ' '), /TF_LOG .*not supported in this simulator/)
+  })
 }

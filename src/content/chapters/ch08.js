@@ -9,7 +9,7 @@ import { defineEvidence } from '../evidence.js'
 import { ROOMS } from '../achievements.js'
 import { compile } from '../../world/compile.js'
 import { BEHIND, TOWN_AT } from '../../world/art/ch08.js'
-import { EPILOGUE, FINALE, THREE, standing } from '../../world/art/ending.js'
+import { EPILOGUE, FINALE, THREE, WINDOW, standing } from '../../world/art/ending.js'
 import '../../world/toys/core.js'
 
 const line = who => (text, mood) => ({ who, text, mood })
@@ -22,7 +22,8 @@ const save = (c, g) => g.save()
 
 const VIEW = { water: [0, 67, 23, 13], spires: [20, 66, 32, 17], lamps: [47, 47, 23, 22], gate: [42, 43, 20, 12], crossing: [50, 41, 26, 15], town: [73, 41, 19, 12] }
 /** Keeps the picture where it is while people talk. */
-const hold = (x, y, w, h, time) => then(() => [{ camera: { x, y, w, h }, time, hold: true }])
+const held = (x, y, w, h, time, zoom) => ({ camera: { x, y, w, h, zoom }, time, hold: true })
+const hold = (...a) => then(() => [held(...a)])
 const release = (c, g) => { g.cameraFrame = null }
 const cam = (k, time) => { const [x, y, w, h] = VIEW[k]; return { camera: { x, y, w, h }, time } }
 
@@ -40,7 +41,7 @@ const LIT = { water: ['ch8.thole.water_ok'], spires: ['ch8.companion.spires_ok']
 const lights = then((c, g) => {
   if (!c.flags['ch8.no'] || g.director.solved.has('ring')) return []
   const now = Object.keys(LIT).filter(k => !c.flags[`lit:${k}`] && sectors[k](c.session))
-  return now.flatMap(k => [{ flag: `lit:${k}` }, { sound: 'warm' }, ...LIT[k].slice(0, now.length > 2 ? 1 : 2).map(id => ({ bark: id, keep: true }))])
+  return now.flatMap(k => [{ flag: `lit:${k}` }, { sound: 'warm' }, ...LIT[k].slice(0, now.length > 2 ? 1 : 2).map(id => ({ bark: id, keep: true, about: 'lit' }))])
 })
 const sweep = then((c, g) => { const left = Object.keys(LIT).filter(k => !c.flags[`lit:${k}`]); void g; return left.flatMap(k => [{ flag: `lit:${k}` }, { sound: 'warm' }, { ...cam(k, 1.8), hold: true }, { say: LIT[k][0] }]) })
 /** Nobody in Small Hours is ever lost to a mistake: whatever a page did to the town, they put it right by hand. */
@@ -69,18 +70,41 @@ const readers = (how, red) => [['ch8.review.ottoline', 'water'], ['ch8.review.ru
 function review(c, g) {
   const how = foresee(g); if (!how) return
   const d = g.director; const red = reds(g.asked)
-  const list = [['ch8.thole.review', 'gate'], ...readers(how, red)]
+  // The choice is put to the player before the word that makes it, never after.
+  const list = [['ch8.thole.review', 'gate'], ...readers(how, red), ...(c.flags['ch8.chose'] ? [] : [['ch8.companion.choice', 'town']])]
   const free = () => { g.holding = null; g.cameraFrame = null; g.world.reading = false }
-  const script = { actions: [...list.flatMap(([id, k]) => [(q, h) => h.director.speak(id, { replace: true, keep: true }), cam(k, 1.2 + [].concat(d.lines[id]).reduce((n, l) => n + 1.5 + l.text.length * 0.055, 0))]), free, { flag: 'ch8.read' }, { bark: 'ch8.companion.yes', keep: true }], i: 0, busy: null }
+  const script = { actions: [...list.flatMap(([id, k]) => [(q, h) => h.director.speak(id, { replace: true, keep: true }), cam(k, 1.2 + [].concat(d.lines[id]).reduce((n, l) => n + 1.5 + l.text.length * 0.055, 0))]), free, { flag: 'ch8.read' }, { flag: 'ch8.chose' }, { bark: 'ch8.companion.yes', keep: true }], i: 0, busy: null }
   d.scripts.push(script); g.world.reading = true
   // Answering before they have finished only hurries them along: the question waits until everybody has read.
   g.holding = () => { if (g.director !== d || !d.scripts.includes(script)) { g.holding = null; g.world.reading = false; return } script.busy = null; g.cameraFrame = null }
 }
 const plainly = then((c, g) => (c.flags['ch8.read'] ? [] : [{ flag: 'ch8.read' }, ...readers(ending(c.session) ?? 'data', false).flatMap(([id, k]) => [{ ...cam(k, 1), hold: true }, { say: id }])]))
-const decide = (c, g) => { g.stats.ending = ending(c.session) ?? g.stats.ending ?? 'data' }
+/** What the player's own page did about the town, for the board in the square: the plan that wrote it in, or the question that found it. */
+function witness(c, g) {
+  const a = g.lastRun?.steps && (g.lastRun.plan?.actions ?? []).find(q => q.importing === TOWN)
+  if (a) g.stats.adopted = { address: a.address, change: a.action !== 'no-op' }
+}
+function decide(c, g) {
+  const how = g.stats.ending = ending(c.session) ?? g.stats.ending ?? 'data'; witness(c, g)
+  const row = (c.session.ws.core.state?.resources ?? []).find(r => r.type === 'reach_settlement' && r.mode === (how === 'import' ? 'managed' : 'data') && r.instances.some(i => i.attributes.id === TOWN))
+  if (!row) return
+  const adopted = how === 'import' && g.stats.adopted
+  g.stats.town = { type: row.type, name: row.name, households: row.instances.find(i => i.attributes.id === TOWN).attributes.households, adopted: !!adopted, change: !!adopted && adopted.change }
+}
 const epilogue = then((c, g) => { decide(c, g); return [{ cinematic: g.stats.ending }] })
 const calm = g => g.last?.ok && /^terraform\s+plan/.test(g.last.cmd) && !!g.last.plan && g.last.plan.actions.every(a => a.action === 'no-op')
 const over = g => has(g, 'ch8.over')
+
+// ---------------------------------------------------------------- the beacon: the one thing in the town that is the player's to do
+const hush = (c, g) => g.audio.setMood(null)
+/** Down it comes, burnt low, on the child's night. */
+const LOW = [['flag', 'ch8.low'], ['quest', null], ['sfx', 'chain'], hold(76, 39.6, 17, 13, 2.6, 1.5), hold(78.6, 45, 11.5, 8.4, 1.1, 2.2), ['say', 'ch8.child.oil'], ['flag', 'ch8.offered'], release, ['quest', 'Fill the lamp.']]
+const FILL = [{ flag: 'ch8.filled' }, { quest: null }, { sound: 'pour' }, { nib: { mood: 'wonder' } }, { wait: 1.9, blocks: true }, { quest: 'Light it.' }]
+/** Nobody says anything from the match until the light has reached the bed by the window. The music stops too. */
+const KINDLE = [
+  { quest: null }, hush, { flag: 'ch8.kindled' }, { sound: 'lamp' }, held(80.5, 43.4, 11.5, 8.4, 1.6, 2.2), { sound: 'chain' }, held(74.5, 37.6, 17.5, 14, 3, 1.5), { sound: 'warm' }, held(37, 33.6, 55, 31, 5.4),
+  { cinematic: 'window' }, held(78.6, 45, 11.5, 8.4, 1.2, 2.2), { say: 'ch8.child.lit' }, { wait: 0.8, blocks: true }, { mood: { density: 0.14, bright: 0.6, tempo: 46 } }, { flag: 'ch8.lit' }, save, (c, g) => g.director.emit('enter:end'),
+]
 
 const PLATES = [['weir', 'the lake stands at 12', 17.3, 80, 142, { up: 70 }], ['trunk', 'drinks from the weir', 10.4, 81.6, 134, { bare: true }], ['core-dish', 'turns to a bearing', 37.4, 51, 132], ['ring-gate', 'shut until the main runs', 48.5, 51, 150], ['fog-crossing', 'ask the ground how far', 55.3, 51, 146, { up: 128 }]]
 const chapter = {
@@ -114,12 +138,14 @@ const chapter = {
     { id: 'waver', type: 'waver', x: 5.1, y: 72, w: 1, h: 1 },
     { id: 'car', type: 'light-car', w: 2.6, path: [[65, 80], [65, 54.2], [61.6, 54.2]], speed: 190, wait: 3, when: c => sectors.gate(c.session) },
     // They come in behind the caretaker, and stay.
-    { id: 'rusk', type: 'guest', who: 'rusk', x: 24.6, y: 78, from: 'ch8.in', spots: [{ x: 24.6, y: 78, face: 1 }, { when: 'ch8.met', x: 50.4, y: 77, face: -1 }, { when: 'ch8.over', x: 76.6, y: 51, face: 1 }], say: 'ch8.rusk.plain' },
+    { id: 'rusk', type: 'guest', who: 'rusk', x: 24.6, y: 78, from: 'ch8.in', spots: [{ x: 24.6, y: 78, face: 1 }, { when: 'ch8.met', x: 50.4, y: 77, face: -1 }, { when: 'ch8.over', x: 77, y: 51, face: 1 }], say: 'ch8.rusk.plain' },
     { id: 'sorrel', type: 'guest', who: 'sorrel', x: 23.2, y: 78, from: 'ch8.in', spots: [{ x: 23.2, y: 78, face: 1 }, { when: 'ch8.met', x: 55.6, y: 80, face: -1 }, { when: 'ch8.over', x: 83.6, y: 51, face: 1 }], say: 'ch8.sorrel.plain' },
-    { id: 'ottoline', type: 'guest', who: 'ottoline', x: 26.2, y: 78, from: 'ch8.in', spots: [{ x: 26.2, y: 78, face: 1 }, { when: 'ch8.met', x: 38.9, y: 76, face: 1 }, { when: 'ch8.shown', x: 33, y: 80, face: -1, cut: true }, { when: 'ch8.over', x: 80.4, y: 51, face: -1 }], say: 'ch8.ottoline.plain' },
+    { id: 'ottoline', type: 'guest', who: 'ottoline', x: 26.2, y: 78, from: 'ch8.in', spots: [{ x: 26.2, y: 78, face: 1 }, { when: 'ch8.met', x: 38.9, y: 76, face: 1 }, { when: 'ch8.shown', x: 33, y: 80, face: -1, cut: true }, { when: 'ch8.over', x: 81, y: 51, face: -1 }], say: 'ch8.ottoline.plain' },
     { id: 'idony', type: 'guest', who: 'idony', x: 65.2, y: 51, from: 'ch8.clear', spots: [{ x: 65.2, y: 51, face: -1 }, { when: 'ch8.walked', x: 73.4, y: 51, face: 1 }], say: 'ch8.idony.plain' },
-    { id: 'tamsin', type: 'guest', who: 'tamsin', x: 77.8, y: 51, from: 'ch8.over', face: -1, say: 'ch8.tamsin.plain' }, { id: 'wenna', type: 'guest', who: 'wenna', x: 79, y: 51, from: 'ch8.over', face: -1, say: 'ch8.wenna.plain' },
-    { id: 'joss', type: 'guest', who: 'joss', x: 81.8, y: 51, from: 'ch8.over', face: -1, say: 'ch8.joss.plain' }, { id: 'child', type: 'guest', who: 'child', x: 84.9, y: 51, from: 'ch8.over', face: -1, say: 'ch8.child.plain' },
+    { id: 'tee', type: 'tee-lamp', x: 77.9, y: 51, w: 24, h: 40, from: 'ch8.over' },
+    { id: 'tamsin', type: 'guest', who: 'tamsin', x: 78.8, y: 51, from: 'ch8.over', face: -1, say: 'ch8.tamsin.plain' }, { id: 'wenna', type: 'guest', who: 'wenna', x: 79.9, y: 51, from: 'ch8.over', face: -1, say: 'ch8.wenna.plain' },
+    { id: 'joss', type: 'guest', who: 'joss', x: 82.3, y: 51, from: 'ch8.over', face: -1, say: 'ch8.joss.plain' }, { id: 'child', type: 'guest', who: 'child', x: 84.9, y: 51, from: 'ch8.over', face: -1, say: 'ch8.child.plain' },
+    { id: 'beacon', type: 'beacon', y: 51 },
     { id: 'fog', type: 'fog-bank', x: 0, y: 0, w: 1, h: 1, path: [[0, 0]] },
   ],
 
@@ -141,12 +167,13 @@ const chapter = {
     { id: 'three', rect: [61.5, 44, 4, 7.6], when: over, do: [['quest', null], ['cinematic', 'three'], ['flag', 'ch8.clear'], ['nib', { mood: 'wonder' }]] },
     { id: 'idony', rect: [63, 44, 3, 7.6], when: over, do: [['flag', 'ch8.clear'], ['nib', { to: [61.4, 49.8], mood: 'worried' }], hold(56, 43.6, 17, 12, 1.4), ['say', 'end.idony.meet'], ['say', 'end.idony.coat'], ['wait', 0.6], ['nib', { to: [63.9, 49.6] }], ['say', 'end.nib.idony'], ['wait', 0.5], ['say', 'end.idony.nib'], ['nib', { mood: 'happy' }], ['say', 'end.nib.minded'], ['bark', 'end.idony.minded', { keep: true }], ['wait', 1.4], release, ['nib', { to: null }], ['flag', 'ch8.walked'], ['quest', 'There is a whole town here.']] },
     { id: 'light', rect: [72, 44, 2.6, 7.6], when: g => has(g, 'ch8.walked'), do: [['frame', [70, 39.5, 22, 12.4], 2.4], ['say', 'end.idony.light'], ['say', 'end.idony.sorry']] },
-    { id: 'hinge', rect: [75.4, 44, 1.2, 7.6], when: over, do: [['say', 'end.rusk.tamsin'], ['wait', 0.7], ['say', 'end.tamsin.rusk'], ['wait', 0.9], ['say', 'end.rusk.dust']] },
+    { id: 'hinge', rect: [75.4, 44, 1.2, 7.6], when: over, do: [hold(73, 47, 9.8, 5.8, 1.5, 2.6), ['say', 'end.rusk.tamsin'], ['wait', 0.8], ['say', 'end.tamsin.rusk'], ['wait', 1.4], ['say', 'end.rusk.dust'], ['wait', 0.5], release] },
     { id: 'count', rect: [79.4, 44, 1, 7.6], when: over, do: [['say', 'end.ottoline.count']] },
     { id: 'keeper', rect: [82.4, 44, 1, 7.6], when: over, do: [['say', 'end.sorrel.keeper']] },
+    { id: 'low', rect: [83.9, 44, 1.4, 7.6], when: g => has(g, 'ch8.walked'), do: LOW },
   ],
   on: [
-    { event: 'command', once: false, do: [neighbours] },
+    { event: 'command', once: false, do: [neighbours, witness] },
     { event: 'applied', once: false, do: [lights] },
     { event: 'command', once: false, when: g => g.done.has('ring') && calm(g), do: [(c, g) => g.achieve('nothing_to_do')] },
     { event: 'slate', once: true, when: g => has(g, 'ch8.no') && !g.done.has('ring'), do: [['bark', 'ch8.companion.ring_in']] },
@@ -156,16 +183,17 @@ const chapter = {
     { event: 'command', once: true, when: g => told(g, /SiteOccupied/) && g.last.plan?.actions.some(a => a.type === 'reach_settlement' && a.action === 'create'), do: [['nib', { mood: 'alert' }], ['bark', 'ch8.companion.occupied', { keep: true }]] },
     { event: 'command', once: true, when: g => !!g.last.plan?.actions.some(a => a.type === 'reach_settlement' && a.action === 'update'), do: [['nib', { mood: 'alert' }], ['bark', 'ch8.companion.wrongcount', { keep: true }]] },
     { event: 'applied', once: true, when: g => !g.last.ok && !told(g, /LakeAboveCrest|SiteOccupied/), do: [['bark', 'ch8.companion.ring_fail', { keep: true }]] },
-    { event: 'command', once: true, when: g => has(g, 'ch8.no') && g.last.ok && !!g.last.plan?.actions.some(a => a.type === 'reach_settlement' && a.after?.id === TOWN), do: [['bark', 'ch8.companion.choice', { keep: true }]] },
+    { event: 'command', once: true, when: g => has(g, 'ch8.no') && g.last.ok && !!g.last.plan?.actions.some(a => a.type === 'reach_settlement' && a.after?.id === TOWN) && !g.done.has('ring') && !has(g, 'ch8.chose'), do: [['bark', 'ch8.companion.choice', { keep: true, told: 'ch8.chose' }]] },
   ],
   puzzles: {
     ask: { zone: 'floor', solved: [
       ['quest', null], ['beat', 2.6], close, ['wait', 0.5], then(c => (c.flags['ch8.met'] ? [] : BRIEF)),
       ['flag', 'ch8.beacon'], hold(44.5, 70.5, 17, 13, 2.8), ['say', 'ch8.sorrel.beacon'], ['nib', { mood: 'wonder' }], ['say', 'ch8.companion.alive'], ['bark', 'ch8.rusk.alive', { keep: true }],
-      hold(38.6, 72.4, 13, 10.6, 1.8), ['wait', 6.2], ['say', 'ch8.thole.no'], release, ['flag', 'ch8.no'], ['flag', 'ch8.shown'], papers, ['wait', 0.4], ['quest', 'It ought to be somebody who never signed anything.'], save,
+      hold(38.6, 72.4, 13, 10.6, 1.8), ['wait', 6.2], ['say', 'ch8.thole.no'], release, ['flag', 'ch8.no'], ['flag', 'ch8.shown'], papers, ['wait', 0.4], ['quest', 'There is an empty page.'], save,
     ] },
     ring: { zone: 'floor', solved: [
-      ['quest', null], ['mood', 'wonder'], ['beat', 2.4], close, ['wait', 0.4], sweep, plainly, release, ['frame', [8, 42, 66, 40], 4.4], decide, ['cinematic', 'finale'], ['flag', 'ch8.over'], ['nib', { mood: 'happy' }], ['say', 'ch8.nib.over'], ['quest', 'Walk over.'], save,
+      ['quest', null], ['mood', 'wonder'], ['beat', 2.4], close, ['wait', 0.4], sweep, plainly,
+      hold(26.6, 74.4, 13, 7.6, 1.6, 2.2), ['sfx', 'paper'], ['wait', 0.5], ['say', 'ch8.ottoline.rest'], ['wait', 0.7], release, ['frame', [8, 42, 66, 40], 4.4], decide, ['cinematic', 'finale'], ['flag', 'ch8.over'], ['nib', { mood: 'happy' }], ['say', 'ch8.nib.over'], ['quest', 'Walk over.'], save,
     ] },
   },
   hints: [
@@ -177,14 +205,15 @@ const chapter = {
     { id: 'gate', when: g => !sectors.gate(g.s), concept: 'dependencies', mark: 'reach_gate', tiers: 'hint.ch8.gate' },
     { id: 'crossing', when: g => !sectors.crossing(g.s), concept: 'outputs', mark: 'reach_bridge', tiers: 'hint.ch8.crossing' },
     { id: 'rest', when: g => !g.done.has('ring'), concept: 'plan', tiers: ['Every light is on. So what does the page still want? It will say, if you ask.', 'The town should stand once, and the page should want nothing from it.', 'Ask for a plan. If it still wants something, let it, or take that part off the page.'] },
+    { id: 'beacon', when: g => has(g, 'ch8.offered') && !has(g, 'ch8.kindled'), tiers: ['The great lamp has come down its chain.', 'Oil first, then a light. It is at the end of the street.'] },
     { id: 'walk', when: () => true, tiers: ['There is a bridge at the top of the ring.', 'The car by the hooks runs again. Or climb: spires, names, ring.'] },
   ],
   finale: [
     ['quest', null], hold(65, 44.4, 14, 10.4, 2.4), ['say', 'end.thole.idony'], ['wait', 1], ['say', 'end.idony.thole'], ['wait', 0.6], release, epilogue, ['end', 'title'],
   ],
-  ends: g => over(g) && has(g, 'ch8.walked'),
-  forget: ['ch8.in', 'ch8.met', 'ch8.no', 'ch8.shown', 'ch8.beacon', 'ch8.seated', 'ch8.read', 'ch8.over', 'ch8.clear', 'ch8.walked', 'ch8.course', ...Object.keys(LIT).map(k => `lit:${k}`)],
-  cinematics: { finale: FINALE, three: THREE, import: EPILOGUE.import, data: EPILOGUE.data },
+  ends: g => over(g) && has(g, 'ch8.walked') && has(g, 'ch8.lit'),
+  forget: ['ch8.in', 'ch8.met', 'ch8.no', 'ch8.shown', 'ch8.beacon', 'ch8.seated', 'ch8.read', 'ch8.over', 'ch8.clear', 'ch8.walked', 'ch8.course', 'ch8.chose', 'ch8.low', 'ch8.offered', 'ch8.filled', 'ch8.kindled', 'ch8.lit', ...Object.keys(LIT).map(k => `lit:${k}`)],
+  cinematics: { finale: FINALE, three: THREE, window: WINDOW, import: EPILOGUE.import, data: EPILOGUE.data },
   lore: {
     'lore.ch8.v2208': { title: 'Volume 2208, returned', record: true, text: "Everything in 2207, less 37 entries.\nDestroyed: nothing.\n\nIn the margin:\n*It can't take what it doesn't know. Forgive me, all of you. I'm making you nobody.*" },
     'lore.ch8.board': { title: 'Small Hours notice board', text: 'Beacon rota, year 11. If your night is foggy, light it anyway. *Especially* then. Biscuits in the tin.\n\nMotion to sign the beacon: defeated again, thirty to seven. While he can still read a page, nobody writes us on one.\n\nOn the back, in the Caretaker\u2019s hand, a page with a nail-hole:\nridge-step, length 7.' },
@@ -241,16 +270,19 @@ const chapter = {
     'ch8.review.thole': [thole('Nothing to destroy. I have read that line twice.'), thole('Read by: all of us.')],
     'ch8.review.red': [thole('There is something here to destroy.'), thole('Shall we go and ask what it did?')],
     'ch8.companion.yes': [nib("Go on, then. It's only a word.", 'happy')],
+    'ch8.ottoline.rest': [ottoline('My page goes behind yours. Four hundred and twelve, less what you have put up already.'), ottoline('I have asked who is there.')],
     'ch8.nib.over': [nib("There's a way over. There's an *over*.", 'wonder')],
     'ch8.companion.board': [nib('Thirty to seven. They *voted* on not telling us.', 'wonder'), nib('And then all of them, every night, with the lamp. Oh, you lovely stubborn people.', 'happy')],
     'ch8.rusk.plain': { rotate: [rusk("I'd have brought the big spanner. It's holding a door."), rusk('Wall, main, gate. Same as a kettle, only wetter.')] },
-    'ch8.sorrel.plain': { rotate: [sorrel('That light. I set my supper by it for eleven years.'), sorrel('It goes flat after rain. So do I.')] },
+    'ch8.sorrel.plain': { rotate: [sorrel('Nine years I set my clock by that. And called it an echo.'), sorrel('It goes flat after rain. So do I.')] },
     'ch8.ottoline.plain': { rotate: [ottoline('I shut the library. There is a note on the door. It says "Back".'), ottoline('One ought to read the figures on the stumps. Somebody went to the trouble.')] },
     'ch8.idony.plain': [idony("Go and look round. I'm not going anywhere. I've checked.")],
     'ch8.tamsin.plain': [tamsin("She's going to fix my door, isn't she. It's a good door.")],
     'ch8.wenna.plain': [wenna('I asked for one not too bright. I work nights.'), nib('Wenna Pike! *Everybody* works nights here.', 'happy')],
     'ch8.joss.plain': [joss('That was me on your wall. Fourteen seemed a bit near it.'), joss("I'm not afraid of the dark. I'd just like that written down somewhere.")],
-    'ch8.child.plain': [child("It's my night. You can hold the oil if you want.")],
+    'ch8.child.plain': [child("I'm not up late. I'm up *early*.")],
+    'ch8.child.oil': [child("It's my night. You can do it, if you want. Mind, it's hot.")],
+    'ch8.child.lit': [child("There. Now somebody's up.")],
     'end.idony.meet': [idony('You took your time.'), idony('No, I mean it. I hoped you would.')],
     'end.idony.coat': [idony("It doesn't fit you either. Good. Get your own.")],
     'end.nib.idony': [nib('You said "wait here".', 'sad')],
@@ -263,7 +295,7 @@ const chapter = {
     'end.tamsin.rusk': [tamsin('You put a T on it.')],
     'end.rusk.dust': [rusk("There's *dust*. It's a bridge, there's dust.")],
     'end.sorrel.keeper': [sorrel('Evening. You go flat after rain.'), sorrel("Don't change it.")],
-    'end.ottoline.count': [ottoline('Thirty-five. Thirty-six. Thirty-seven.'), ottoline('All present. I have waited a long time to write nothing down.')],
+    'end.ottoline.count': [ottoline('Thirty-five. Thirty-six. Thirty-seven doors. I knocked.'), ottoline('There is somebody behind every one.')],
     'end.thole.idony': [thole('I let them say it was you.')],
     'end.idony.thole': [idony('I know. We could see your window from here. You never once looked out of it.'), idony("Mind the last plank, Casimir. There's tea. Nobody's finished being cross.")],
     'hint.ch8.ask': ['One does not add a thing before asking whether it is there.', 'This release does not know how to ask. A later one does.', 'Raise the version, upgrade, and look the town up. Looking changes nothing.'],
@@ -305,6 +337,7 @@ built.entities = built.entities.map(e => (e.id === 'chair' ? { ...e, type: 'gues
 built.sockets.push({ id: 'settlement@small-hours', type: 'reach_settlement', site: 'small-hours', x: TOWN_AT, y: 51, datum: L.datum, core: true })
 built.triggers.push(
   { id: 'course', on: 'course', do: [{ event: 'oneMoreCourse' }, then((c, g) => [{ bark: 'ch8.companion.course', keep: true }, ...(g.ui.slate.open ? [] : [cam('water', 3)])])] },
+  { id: 'fill', on: 'beacon:fill', do: FILL }, { id: 'kindle', on: 'beacon:kindle', do: KINDLE },
   { id: 'review', on: 'asked', once: false, if: c => !!c.flags['ch8.no'] && !c.flags['ch8.read'], do: [review] },
 )
 built.oneWays = [...(built.oneWays ?? []), { x: 52.7, y: 70.5, w: 1.6, surface: 'metal' }] // a step off the south deck, so that the first hook is a jump and not a dare

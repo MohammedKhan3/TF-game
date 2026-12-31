@@ -1,6 +1,7 @@
 // The simulated outside world: Cloud (what really exists) and Backend (remote state with a lock). Plus state helpers.
-import { fail } from './diag.js'
+import { fail, TfError } from './diag.js'
 import { parseExpr } from './parser.js'
+import { instAddr, keyText, targetOf } from './address.js'
 
 export const clone = x => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)))
 
@@ -70,33 +71,23 @@ export function backendKey(type, cfg = {}) {
 }
 
 // --- addresses -----------------------------------------------------------------------------------------------
-export const keyText = k => (k === undefined || k === null ? '' : typeof k === 'number' ? `[${k}]` : `[${JSON.stringify(k)}]`)
-export const instAddr = r => `${r.module ? `${r.module}.` : ''}${r.mode === 'data' ? 'data.' : ''}${r.type}.${r.name}${keyText(r.key)}`
+export { instAddr, keyText }
 /** Removes all instance keys: module.a["x"].t.n[0] -> module.a.t.n */
 export const configAddr = a => a.replace(/\[(?:\d+|"(?:[^"\\]|\\.)*")\]/g, '')
 
 /** Parses a resource or module address. Returns {module, mode, type, name, key} (type undefined for modules). */
 export function parseAddress(text, what = 'target') {
-  const bad = d => fail(`Invalid ${what} "${text}"`, d)
+  const bad = (d, title) => fail(`Invalid ${what} ${JSON.stringify(text)}`, d, null, { title })
+  if (!/^\s*[\p{L}_]/u.test(text)) return bad('Must begin with a variable name.', 'Variable name required')
   let e
-  try { e = parseExpr(text, '<address>') } catch { return bad('Expected an attribute access or an index operator.') }
-  if (e.k !== 'trav') return bad('Expected an attribute access or an index operator.')
-  const parts = [e.root]
-  const keys = []
-  for (const s of e.steps) { if (s.name !== undefined) parts.push(s.name); else keys[parts.length - 1] = s.idx }
-  let i = 0
-  let module = ''
-  while (parts[i] === 'module') {
-    if (!parts[i + 1]) return bad('Prefix "module." must be followed by a module name.')
-    module += `${module ? '.' : ''}module.${parts[i + 1]}${keyText(keys[i + 1])}`
-    i += 2
+  try { e = parseExpr(text, '<address>') } catch { return /\.\s*$/.test(text) ? bad('Dot must be followed by attribute name.', 'Attribute name required') : bad('Expected an attribute access or an index operator.', 'Invalid character') }
+  if (e.k === 'splat') return bad('Splat expressions ([*]) may not be used here.', 'Attribute name required')
+  if (e.k === 'index') return bad('Index brackets must contain either a literal number or a literal string.', 'Index value required')
+  if (e.k !== 'trav') return bad('Expected an attribute access or an index operator.', 'Invalid character')
+  try { return targetOf(e) } catch (x) {
+    if (!(x instanceof TfError)) throw x
+    return bad(x.diags[0].detail, x.diags[0].summary)
   }
-  if (i === parts.length) return { module, moduleOnly: true }
-  let mode = 'managed'
-  if (parts[i] === 'data') { mode = 'data'; i++ }
-  if (parts.length - i < 2) return bad('Resource specification must include a resource type and name.')
-  if (parts.length - i > 2) return bad('Unexpected extra operators after address.')
-  return { module, mode, type: parts[i], name: parts[i + 1], key: keys[i + 1] }
 }
 /** Does the address pattern (resource/module, with or without key) cover the instance address? */
 export function covers(pattern, addr) {

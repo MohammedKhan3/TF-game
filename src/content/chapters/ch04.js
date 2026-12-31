@@ -6,6 +6,8 @@ import { compile } from '../../world/compile.js'
 import '../../world/toys/factory.js'
 import '../../world/toys/vault.js'
 import { correctionPlan, who } from '../configs/ch04.js'
+import { needs, REACH } from '../configs/common.js'
+import { openChapter } from '../configs/index.js'
 import { at, lit, settled } from '../configs/geometry.js'
 import { layouts } from '../configs/layouts.js'
 import { defineEvidence } from '../evidence.js'
@@ -19,6 +21,25 @@ const lamp = (s, site) => at(s.cloud, 'reach_lamp', site)
 const failed = (g, re, ws) => !!g.last && !g.last.ok && (!ws || g.last.ws === ws) && (g.last.summaries.some(x => re.test(x)) || g.last.details.some(x => re.test(x)))
 const HALL = ['maud', 'isolde', 'piet', 'orrin', 'tamsin']
 const hung = s => HALL.map(n => lamp(s, n)).filter(Boolean)
+/** Bettany's own page, from a bad week: three struck off a list, and the lamps still counted. Only ever planned, on eight lamps as they were. */
+const LIST = `${needs(REACH)}
+locals {
+  hooks = [1, 2, 4, 5, 6, 7, 8]
+}
+
+resource "reach_lamp" "line" {
+  count = length(local.hooks)
+
+  site       = "hook-\${local.hooks[count.index]}"
+  brightness = 3
+}
+`
+/** Lamps that keep their number and lose their hook. Read from a plan, never assumed: [{n, from, to}]; to is null for the one that is left over. */
+const shifted = plan => {
+  const row = (plan?.actions ?? []).filter(a => a.type === 'reach_lamp' && /\.line\[\d+\]$/.test(a.address))
+  const swaps = row.filter(a => a.before && a.after && a.before.site !== a.after.site)
+  return swaps.length ? [...swaps, ...row.filter(a => a.action === 'delete')].map(a => ({ n: Number(a.address.match(/\[(\d+)\]/)[1]) + 1, from: a.before.site, to: a.after?.site ?? null })) : []
+}
 const order = s => lit(s.cloud, 'isolde', 4) && lit(s.cloud, 'maud', 3) && lit(s.cloud, 'orrin', 7) && lit(s.cloud, 'tamsin', 6) && !lamp(s, 'piet')
 const ride = (...pts) => (c, g) => g.world.byId.ride.go(pts, 260)
 const stand = (x, y) => (c, g) => g.world.byId.ride.stand(x, y)
@@ -57,6 +78,7 @@ const chapter = {
     { id: 'hoist', type: 'hoist', x: 34, y: 19, w: 3, h: 1, from: 32.4, to: 35.4, high: 10.6, when: c => !lamp(c.session, 'hook-3') },
     // Hook three emptied, the page still says eight: a few seconds later it is the shift that decides.
     { id: 'shiftbell', type: 'shiftbell', x: 14.72, y: 15.4, w: 1, h: 1, after: 9, when: c => !c.solved.has('row') && !lamp(c.session, 'hook-3') && !settled(c.session, 'line') },
+    { id: 'numbers', type: 'number-tags', x: 0, y: 0, w: 1, h: 1, path: [[0, 0]] },
     { id: 'lift-key', type: 'keepsake', site: 'hook-6', x: 59.5, y: 21, w: 1, h: 1 },
     { id: 'ride', type: 'rider', who_: 'rusk', x: 0, y: 0, w: 1, h: 1 },
     { id: 'tee', type: 'scratch', site: 'tamsin', x: 108.5, y: 18, w: 1, h: 1 },
@@ -90,7 +112,9 @@ const chapter = {
     { id: 'dock', rect: [113, 8, 3, 3.4], when: g => g.done.has('again'), do: [['bark', 'ch4.nib.dock']] },
   ],
   on: [
-    { event: 'applied', once: true, when: g => g.last.ws === 'line' && !!lamp(g.s, 'hook-3') && !lamp(g.s, 'hook-8'), do: [['say', 'ch4.rusk.shift'], ['say', 'ch4.companion.shift']] },
+    { event: 'applied', once: true, when: g => g.last.ws === 'line' && !!lamp(g.s, 'hook-3') && !lamp(g.s, 'hook-8'), do: [['say', 'ch4.rusk.last'], ['hush'], (c, g) => { if (!g.director.solved.has('row')) list(c, g) }] },
+    // The player's own page moves the numbers along: then nobody has to tell a story about it.
+    { event: 'command', once: true, when: g => g.last.ws === 'line' && g.last.ok && !g.last.cancelled && shifted(g.last.plan).length > 0 && !has(g, 'ch4.shift'), do: [['flag', 'ch4.shift'], (c, g) => tags(g, c.last.plan), ['say', 'ch4.rusk.shift'], ['say', 'ch4.companion.shift']] },
     { event: 'command', once: true, when: g => failed(g, /Invalid for_each argument/, 'line'), do: [['bark', 'ch4.shop.list']] },
     { event: 'command', once: true, when: g => failed(g, /Invalid combination of "count" and "for_each"/), do: [['bark', 'ch4.shop.both']] },
     { event: 'command', once: true, when: g => failed(g, /Invalid for_each argument/, 'hall'), do: [['bark', 'ch4.companion.names_fail']] },
@@ -105,7 +129,7 @@ const chapter = {
     { event: 'slate', once: true, when: g => has(g, 'corrected') && !g.done.has('again'), do: [['say', 'ch4.companion.book']] },
   ],
   puzzles: {
-    row: { zone: 'line', bypass: [79.2, 17, 4.4, 3.4], solved: [['quest', null], moved, ['say', 'ch4.rusk.row_ok'], ['beat', 2.4], ride([12.1, 12.6], [92.6, 12.6], [92.6, 26]), ['quest', 'Along the line, to the hall.']] },
+    row: { zone: 'line', bypass: [79.2, 17, 4.4, 3.4], solved: [['quest', null], moved, rowOk, ['beat', 2.4], ['hush'], list, ride([12.1, 12.6], [92.6, 12.6], [92.6, 26]), ['quest', 'Along the line, to the hall.']] },
     names: { zone: 'hall', bypass: [98, 8, 5, 3.4], solved: [['quest', null], stand(92.6, 26), ['say', 'ch4.rusk.names_ok'], ['beat', 2.4], ride([92.6, 9.8], [100.2, 9.8], [100.2, 11]), ['quest', 'Up, shelf by shelf.']] },
     attic: { zone: 'attic', bypass: [103.4, 2, 6, 3.4], room: 'attic', solved: [['sfx', 'secret'], ['bark', 'ch4.nib.attic']] },
     // It is lit; he takes it down; nobody asked him. STORY_BIBLE.md 9.4.
@@ -135,7 +159,7 @@ const chapter = {
   ],
   restart: [['quest', 'Pull number three.'], (c, g) => g.world.byId.ride.stand(12.1, 20)],
   ends: g => g.done.has('again'),
-  forget: ['corrected', 'gone:lift-key', 'owner:lift-key', 'scratch:tee', 'at:rusk', 'passed:gallery', 'lamps', 'stamps'],
+  forget: ['ch4.shift', 'corrected', 'gone:lift-key', 'owner:lift-key', 'scratch:tee', 'at:rusk', 'passed:gallery', 'lamps', 'stamps'],
 
   items: {},
   fragments: {
@@ -168,11 +192,14 @@ const chapter = {
     'ch4.shop.horn': [rusk('Don\u2019t blow that. He *answers*.')],
     'ch4.rusk.names': [rusk('Tried numbers for people too. Got two resignations and a poem.')],
     'ch4.rusk.row': [rusk('One to eight. Number three\u2019s cracked, so pull three. Simple!')],
-    'ch4.rusk.shift': [rusk('Now four thinks it\u2019s three, and the last one\u2019s in the bin.'), rusk('There was nothing *wrong* with the last one.')],
+    'ch4.rusk.last': [rusk('That took the *last* one. There was nothing wrong with the last one.'), nib('Three\u2019s still up there. Spitting.', 'worried')],
+    'ch4.rusk.list': [rusk('I struck three off a list, once. This is what it wanted to do.')],
+    'ch4.rusk.shift': [rusk('Four thinks it\u2019s three. Five thinks it\u2019s four. All down the line, and the last one\u2019s in the bin.')],
     'ch4.companion.shift': [nib('Nobody moved, and everyone\u2019s somebody else. I hate it.', 'worried')],
     'ch4.rusk.bell': [rusk('That\u2019s the bell. Whatever\u2019s on the page, that\u2019s what you get.'), rusk('Don\u2019t argue with it. I\u2019ve tried.')],
     'ch4.rusk.key': [rusk('My key was on that! New lamp, no key. They never keep your *things*.')],
     'ch4.rusk.row_ok': [rusk('One gone and seven where I left them. Who taught you that?'), rusk('Don\u2019t tell me. I\u2019ll want to hire them.')],
+    'ch4.rusk.row_new': [rusk('Three\u2019s out and the rest are lit. That\u2019ll do me.'), rusk('Some of those are new lamps on old hooks, mind. I knew the old ones.')],
     'ch4.rusk.names_in': [rusk('Four hooks, four people. They each want their own reach. Fussy, the lot.')],
     'ch4.companion.names_fail': [nib('It wants to know who\u2019s who, not who\u2019s first.', 'calm')],
     'ch4.companion.orrin': [nib('Orrin can\u2019t reach. I expect Orrin\u2019s used to that.', 'sad')],
@@ -194,12 +221,12 @@ const chapter = {
     'ch4.companion.instruct': [nib('You said you didn\u2019t instruct any more!', 'cross')],
     'ch4.thole.instruct': [tube('That was not an instruction. It was a correction.')],
     'ch4.rusk.gone': [rusk('It was lit. It was lit for as long as it takes to climb down a ladder.', 'sad')],
-    'ch4.companion.book': [nib('Our page never changed. He\u2019s got his own page, and the same book.', 'worried'), nib('So whoever goes last, wins. That can\u2019t be how it\u2019s meant to work.', 'worried')],
+    'ch4.companion.book': [nib('Our page never changed. He\u2019s got his own page, and the same book.', 'worried'), nib('I want to go last. Can we go last?', 'worried')],
     'ch4.rusk.again_ok': [rusk('TAMSIN. T, A, M. Write it *down*, you long streak of brass!', 'cross')],
     'ch4.thole.pause': [tube('I know the name, Miss Rusk.'), tube('I shall leave the hall be, tonight.')],
     'ch4.rusk.nail': [rusk('No T on it. Course not. It\u2019s a new one.', 'sad'), rusk('Hold the light, kettle. I\u2019ve got a nail.')],
     'ch4.companion.kettle': [nib('...I\u2019ll allow it. This once.', 'calm')],
-    'ch4.rusk.end': [rusk('One pen. That\u2019s what you want. One pen, and you take *turns* with it.'), rusk('If you\u2019re off to the archive, take a cushion. She doesn\u2019t get up.')],
+    'ch4.rusk.end': [rusk('He\u2019ll be back with his page. I\u2019ll be here with my nail.'), rusk('If you\u2019re off to the archive, take a cushion. She doesn\u2019t get up.')],
     'ch4.nib.loud': [nib('IT\u2019S VERY LOUD.', 'alert'), nib('I like it.', 'happy')],
     'ch4.nib.lockers': [nib('Edda. Edda was three, and then two, and then Edda again.', 'calm')],
     'ch4.nib.spark': [nib('That one\u2019s cracked. It bites. Don\u2019t.', 'worried')],
@@ -226,6 +253,19 @@ const chapter = {
 /** Who hangs where at the start, to see later who was disturbed. */
 function count(c) { c.flags.lamps = who(c.session) }
 function moved(c, g) { const was = c.flags.lamps ?? {}; const now = who(c.session); if ([1, 2, 4, 5, 6, 7, 8].every(n => was[`hook-${n}`] && was[`hook-${n}`] === now[`hook-${n}`])) g.achieve('nobody_moved') }
+/** Were they the same lamps all along? She can tell. */
+function rowOk(c, g) { const was = c.flags.lamps ?? {}; const now = who(c.session); const row = [1, 2, 4, 5, 6, 7, 8].map(n => `hook-${n}`); if (now['hook-3'] || !row.every(h => now[h])) return; const same = row.every(h => was[h] === now[h]); next(g, { say: same ? 'ch4.rusk.row_ok' : 'ch4.rusk.row_new' }) }
+const next = (g, ...a) => { const s = g.director.scripts[0]; s.actions.splice(s.i, 0, ...a) }
+/** The numbers walk from hook to hook as a plan has it. */
+function tags(g, plan) { g.world.byId.numbers.show(shifted(plan)) }
+/** What her list would do to eight lamps: a real plan, made on a copy of the morning, shown over the real line. Once, and only if the player's own page has not shown it. */
+function list(c, g) {
+  if (c.flags['ch4.shift'] || (g.director.solved.has('row') && c.player.x > 40)) return
+  const s = openChapter('ch04'); s.ws.line.setFile('main.tf', LIST); const { plan } = s.ws.line.run('terraform plan')
+  g.world.setFlag('ch4.shift')
+  const back = () => { g.cameraFrame = null; if (g.world.byId.numbers.on) { g.world.byId.numbers.show([]); g.world.clearPlan() } }
+  next(g, { say: 'ch4.rusk.list' }, () => { g.ui.slate.bow(11) }, { hush: 8 }, () => { g.world.showPlan(plan); tags(g, plan) }, { camera: { x: 31, y: 11.5, w: 24, h: 12.4 }, time: 3.4, hold: true }, { say: 'ch4.rusk.shift' }, { camera: { x: 51, y: 11.5, w: 28, h: 12.4 }, time: 5, hold: true }, { hush: 6 }, back, { say: 'ch4.companion.shift' })
+}
 function ring(c, g) {
   g.world.byId.shiftbell.swing = 1
   g.audio.play('bell')
@@ -289,7 +329,7 @@ const correction = built.puzzles.find(p => p.id === 'order').do
 built.triggers.push(
   { id: 'shift', on: 'shift', once: false, do: [ring] },
   { id: 'stamped', on: 'stamped', once: false, if: c => !c.solved.has('row'), do: [{ bark: 'ch4.shop.stamp', fresh: true }] },
-  { id: 'key-falls', on: 'keepsake', do: [{ bark: 'ch4.rusk.key', keep: true }] },
+  { id: 'key-falls', on: 'keepsake', do: [{ bark: 'ch4.rusk.key', keep: true, lasting: true }] },
   { id: 'horn', on: 'horn', if: c => !c.flags.corrected, do: [{ bark: 'ch4.shop.horn', fresh: true }] },
   // Left in the middle of it, in a save that does not know how far it had come: it happens again from the top, once.
   { id: 'resume-correction', on: 'resume', once: false, if: c => c.solved.has('order') && !c.flags.corrected && !c.game.director.scripts.length, do: correction },

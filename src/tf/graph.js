@@ -61,8 +61,8 @@ export function buildGraph(root) {
   return { nodes, deps }
 }
 
-/** Strongly connected components with more than one node, or a self edge. */
-export function findCycles({ deps }) {
+/** Strongly connected components with more than one node, or a self edge. In the order of the references, starting with the shortest name. */
+export function findCycles({ nodes, deps }) {
   let n = 0
   const idx = new Map()
   const low = new Map()
@@ -78,7 +78,13 @@ export function findCycles({ deps }) {
     const comp = []
     let w
     do { w = stack.pop(); on.delete(w); comp.push(w) } while (w !== v)
-    if (comp.length > 1 || deps.get(v).has(v)) out.push(comp.sort())
+    if (comp.length > 1 || deps.get(v).has(v)) out.push(ordered(comp.reverse()))
+  }
+  function ordered(ids) {
+    if (!nodes) return ids
+    const names = ids.map(id => nodeLabel(nodes.get(id)))
+    const first = names.indexOf([...names].sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[0])
+    return [...ids.slice(first), ...ids.slice(0, first)]
   }
   for (const v of deps.keys()) if (!idx.has(v)) visit(v)
   return out

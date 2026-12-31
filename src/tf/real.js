@@ -67,7 +67,20 @@ export const REAL_ARGUMENTS = {
   output: ['ephemeral', 'deprecated', 'type'],
   module: ['ignore_nested_deprecations'],
   import: ['identity', 'provider', 'for_each'],
+  'backend s3': w(`allowed_account_ids dynamodb_endpoint ec2_metadata_service_endpoint ec2_metadata_service_endpoint_mode endpoint endpoints forbidden_account_ids iam_endpoint
+    sts_endpoint sts_region access_key secret_key retry_mode shared_config_files shared_credentials_file shared_credentials_files token skip_credentials_validation
+    skip_requesting_account_id skip_metadata_api_check skip_s3_checksum sse_customer_key force_path_style use_path_style max_retries assume_role
+    assume_role_with_web_identity custom_ca_bundle http_proxy https_proxy no_proxy insecure use_fips_endpoint use_dualstack_endpoint`),
+  'backend http': w('retry_wait_min retry_wait_max client_ca_certificate_pem client_certificate_pem client_private_key_pem'),
 }
+
+/** Backends of the real tool that this simulator does not have. */
+export const REAL_BACKENDS = ['azurerm', 'consul', 'cos', 'gcs', 'kubernetes', 'oci', 'oss', 'pg', 'remote']
+/** Region names that the s3 backend knows (aws-sdk-go-base, as used by v1.17.3). It checks them without asking anybody. */
+export const AWS_REGIONS = new Set(w(`af-south-1 ap-east-1 ap-east-2 ap-northeast-1 ap-northeast-2 ap-northeast-3 ap-south-1 ap-south-2 ap-southeast-1 ap-southeast-2
+  ap-southeast-3 ap-southeast-4 ap-southeast-5 ap-southeast-6 ap-southeast-7 ca-central-1 ca-west-1 cn-north-1 cn-northwest-1 eu-central-1 eu-central-2 eu-isoe-west-1
+  eu-north-1 eu-south-1 eu-south-2 eu-west-1 eu-west-2 eu-west-3 eusc-de-east-1 il-central-1 me-central-1 me-south-1 mx-central-1 sa-east-1 us-east-1 us-east-2
+  us-gov-east-1 us-gov-west-1 us-iso-east-1 us-iso-west-1 us-isob-east-1 us-isob-west-1 us-isof-east-1 us-isof-south-1 us-west-1 us-west-2`))
 
 /** Namespaces and names of providers that many people meet first. Used only to say that they are real. */
 const KNOWN_PROVIDERS = new Set(w(`hashicorp/aws hashicorp/azurerm hashicorp/azuread hashicorp/google hashicorp/google-beta hashicorp/kubernetes hashicorp/helm

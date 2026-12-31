@@ -375,6 +375,13 @@ export function callFunction(name, args) {
   const required = f.params.length - (variadic ? 1 : 0)
   if (args.length < required) throw Object.assign(new FnError(`Function "${name}" expects ${required}${variadic ? ' or more' : ''} argument(s). Missing value for "${f.params[args.length][0]}".`), { arity: 'Not enough function arguments' })
   if (!variadic && args.length > f.params.length) throw Object.assign(new FnError(`Function "${name}" expects only ${f.params.length} argument(s).`), { arity: 'Too many function arguments' })
+  // The parts of a call are converted first, and all that fail are reported together.
+  const wrong = args.flatMap((a, i) => {
+    const t = spec(i)[1]
+    if (t === SEQ || t === ANY || a.v === null) return []
+    try { convert(a, t); return [] } catch (e) { if (!(e instanceof ConvError)) throw e; return [Object.assign(new FnError(e.message), { arg: i })] }
+  })
+  if (wrong.length > 1) throw Object.assign(wrong[0], { more: wrong.slice(1) })
   let anyUnknown = false
   const cooked = args.map((a, i) => {
     const t = spec(i)[1]

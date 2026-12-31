@@ -147,7 +147,7 @@ const chapter = {
   ],
   finale: [
     ['quest', null], c => { if (c.entities.rusk.x > 58 * T || c.entities.rusk.x < 54 * T) { delete c.entities.rusk.walkTo; c.entities.rusk.x = 56.6 * T } c.entities.crew.v = 0 },
-    ['sit', 58.6, 1], hold(47, 37.6, 15, 13), ['pose', null], ['nib', { to: [57.6, 43.6], look: [61, 44], mood: 'sad' }], ['wait', 1.6], ['say', 'ch6.rusk.end'], ['wait', 0.8], free, ['cinematic', 'morning'], ['end', 'ch07'],
+    ['sit', 58.6, 1], hold(47, 37.6, 15, 13), ['pose', null], ['nib', { to: [57.6, 43.6], look: [61, 44], mood: 'sad' }], ['wait', 1.6], ['say', 'ch6.rusk.end'], ['wait', 0.8], saw, free, ['cinematic', 'morning'], ['end', 'ch07'],
   ],
   ends: g => g.done.has('scaffold'),
   cinematics: { morning: { ...MORNING, firm: true } },
@@ -181,7 +181,7 @@ const chapter = {
     'ch6.nib.note': [nib("There's a line in pencil between them. And a question mark.", 'calm')],
     'ch6.rusk.flood': [rusk("Lift's fine! Shaft's full of lake! Nobody told the lift!")],
     'ch6.rusk.slack': [rusk('It worked the *second* time. I\'m not riding "the second time".')],
-    'ch6.nib.slack': [nib("The cable's hanging loose. The book doesn't know one needs the other.", 'worried')],
+    'ch6.nib.slack': [nib("The cable's just hanging there. It's not holding on to anything.", 'worried')],
     'ch6.nib.cycle': [nib('Now they\'re each waiting for the other. "After you." "No, after you."', 'worried')],
     'ch6.companion.edge': [nib("They never touch, and one still can't start without the other.", 'wonder'), nib("I'm not going to say anything about that.", 'sad')],
     'ch6.rusk.cage_ok': [rusk("Hear that cable? That's a cable that knows what it's holding.")],
@@ -194,13 +194,14 @@ const chapter = {
     'ch6.companion.scaffold_red': [nib("Four red. Three over there, and one... under us. It's under *us*.", 'alert')],
     'ch6.rusk.scaffold_no': [rusk("Good. You read it. You'd be amazed who doesn't.")],
     'ch6.rusk.scaffold_fail': [rusk("That was the floor! There's a ladder. Everyone uses the ladder once.")],
-    'ch6.rusk.destroy': [rusk("Top to bottom, and we're still standing. Lovely manners.")],
+    'ch6.rusk.destroy': [rusk("Top to bottom, and we're still standing. I'd have charged for that.")],
     'ch6.nib.rise': [nib('That noise. That\'s water. That\'s *water*!', 'alert')],
     'ch6.rusk.rise': [rusk("Pump's had enough! It's not fast. Walk like you mean it!")],
     'ch6.nib.light': [nib("That's not a lamp. That's *outside*.", 'wonder')],
     'ch6.rusk.brass': [rusk('"Nobody is standing on any of it. I checked. Twice."'), rusk("You don't check twice if you're wrecking the place.")],
     'ch6.rusk.walked': [rusk('Bridges went near end first. She was walking in front of it.')],
-    'ch6.companion.twice': [nib('That\'s in the log, at home. "I have counted twice."', 'sad'), nib('I thought she meant the lamps.', 'sad')],
+    'ch6.companion.twice': [nib('That\'s in the log, at home. "I have counted twice."', 'sad'), nib('...I thought she meant the lamps.', 'sad'), nib("I watched her say yes to it. I've told everyone it was weather.", 'sad')],
+    'ch6.companion.saw': [nib("I watched her say yes to it. I've told everyone it was weather.", 'sad')],
     'ch6.rusk.end': [rusk('Mains full of lake, all running one way. So she took away the mains.'), rusk("I'm still angry. I've just run out of people to aim it at.")],
     'ch6.rusk.sump_again': [rusk('Pipe first, then pump. Same page. The pump has to know *which* pipe.')],
     'ch6.rusk.cage_again': [rusk('Pump clears the shaft. Then the lift. Get the page to say so.')],
@@ -213,6 +214,8 @@ const chapter = {
   report: { text: 'Taken down: 3 scaffolds. Still standing: one ladder, unlisted.\nHelmets on their pegs: all.', concepts: ['dependencies', 'destroy', 'state', 'plan', 'apply'], next: 'The high road.' },
 }
 
+/** Nib owes this before the terrace. Whoever read the brass has heard it already. */
+function saw(c, g) { if (c.flags['spot:brass']) return; const s = g.director.scripts[0]; s.actions.splice(s.i, 0, { say: 'ch6.companion.saw' }, { wait: 1.4, blocks: true }) }
 /** Rusk, asked again: what matters where she is standing. */
 function chat(c, g) {
   const f = c.flags; const s = g.director.scripts[0]

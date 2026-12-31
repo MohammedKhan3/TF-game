@@ -50,6 +50,7 @@ export function checkRef(t, mod, ctx, attrsOf) {
       return null
     }
     case 'each':
+      if (!ctx.each && r.name === 'value') return err('each.value cannot be used in this context', 'A reference to "each.value" has been used in a context in which it is unavailable, such as when the configuration no longer contains the value in its "for_each" expression. Remove this reference to each.value in your configuration to work around this error.', t.range)
       if (!ctx.each) return err('Reference to "each" in context without for_each', 'The "each" object can be used only in "module" or "resource" blocks, and only when the "for_each" argument is set.', t.range)
       return ['key', 'value'].includes(r.name) ? null : err('Invalid "each" attribute', `The "each" object does not have an attribute named "${r.name}". The supported attributes are each.key and each.value, the current key and value pair of the "for_each" attribute set.`, t.range)
     case 'count':

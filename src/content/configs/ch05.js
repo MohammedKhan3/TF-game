@@ -14,7 +14,7 @@ const BACKEND = `terraform {
   backend "s3" {
     bucket       = "archive"
     key          = "reach/terraform.tfstate"
-    region       = "farrow"
+    region       = "eu-west-1"
     use_lockfile = true
   }
 }

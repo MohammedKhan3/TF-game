@@ -36,7 +36,7 @@ async function asked(t, k, show) {
   await type('terraform init -upgrade'); assert.match(await output(), /successfully initialized/)
   await type('terraform plan'); await until(s => s.solved.includes('ask'), { why: 'the town' })
   await hear(t, /address/); await step(900); await show('06-seventy-four'); await hear(t, /^No\.$/); await step(500); await show('07-no')
-  await quest(t, 'It ought to be somebody who never signed anything.'); await k.settle()
+  await quest(t, 'There is an empty page.'); await k.settle()
 }
 /** Everything that is read out, then the word. */
 async function readAloud(t, k, show, last) {
@@ -86,9 +86,15 @@ async function over(t, k, show, { word, card }) {
   await k.walk(69, 0.3); await on(); await hear(t, /put it down|put it \*down/); await step(800); await show('43-down'); await k.settle()
   await k.walk(74.5); await k.use(); await k.read(); await k.settle(); await on(); await hear(t, /put a T/); await show('44-T'); await k.settle()
   await k.walk(78.4, 0.3); await on(); await hear(t, /thirty-seven/i); await k.settle(); await on(); await hear(t, /flat after rain/); await show('45-keeper'); await k.settle()
-  await on(); await hear(t, /it was you/); await step(700); await show('46-last-plank'); await t.skipTalk()
+  await on(); await hear(t, /It's my night/); await step(900); await show('45a-the-rota'); await k.settle(); assert.equal((await state()).quest, 'Fill the lamp.')
+  await k.walk(86.9, 0.3); await k.use(); await until(s => s.quest === 'Light it.', { why: 'the oil', max: 20_000 }); await k.use(); await until(s => s.flags['ch8.kindled'], { why: 'the match' })
+  // From the match until the light has reached the bed by the window nobody says a word, and there is no music.
+  const lit = (await state()).time; let words = ''; let arrived = false
+  await until(async s => { const cap = await page.evaluate(() => { const c = document.querySelector('.caption'); return c && !c.hidden ? c.innerText : '' }); if (s.scene === 'cinematic' && !arrived) { arrived = true; await step(4600); await show('45c-the-window') } words = s.dialogue?.text ?? s.bark ?? cap; return !!words }, { why: 'the first word', max: 60_000, every: 90 })
+  assert.match(words, /Now somebody's up/); assert.ok(arrived, 'the light reaches the window'); assert.ok((await state()).time - lit >= 4, 'four seconds without a word'); await show('45d-somebody-up'); await t.skipTalk()
+  await hear(t, /it was you/); await step(700); await show('46-last-plank'); await t.skipTalk()
   await until(async s => { if (s.dialogue) await t.skipTalk(); return s.scene === 'cinematic' }, { why: 'the epilogue', every: 60, max: 40_000 }); await step(3000)
-  assert.match(await page.locator('.caption').innerText(), word); await show('50-epilogue'); await step(6000); await show('51-vote')
+  assert.match(await page.locator('.caption').innerText(), word); const { town, ending } = await page.evaluate(() => window.__game.game.stats); assert.equal(town.households, 37); assert.equal(town.adopted, ending === 'import', 'the board shows what the page really did'); assert.equal(town.change, false); await show('50-epilogue'); await step(6000); await show('51-vote')
   await until(async s => s.scene === 'cinematic' && /next/.test(await page.locator('.caption').innerText()), { why: 'the step at dawn', max: 90_000, every: 400 }); await step(2500); await show('52-dawn')
   await until(async s => s.scene === 'cinematic' && /All of them/.test(await page.locator('.caption').innerText()), { why: 'the last line', max: 90_000, every: 400 }); await step(1500); await show('53-all-of-them')
   await until(s => s.menu.includes('report'), { why: 'the report', max: 40_000 }); await step(4500); await show('60-card'); assert.match(await page.locator('.report').innerText(), card)
@@ -113,7 +119,7 @@ export async function journey(t, { begun = false } = {}) {
   await type('terraform plan'); assert.match(await output(), /15 -> 14/)
   await page.locator('textarea').focus(); await page.keyboard.press('Control+End'); await page.keyboard.type(SPIRES + GATE + CROSS('data.reach_settlement.town')); await k.swap(); await type('terraform init')
   await type('terraform plan'); await step(1500); await show('12-plan')
-  await readAloud(t, k, show, /Asked after/); await step(1200); await show('25-ring'); await finale(t, show)
+  await readAloud(t, k, show, /Asked after/); await hear(t, /Four hundred and twelve/, 90_000); await step(1300); await show('25-four-hundred-and-twelve'); await finale(t, show)
   // Up by the names.
   if ((await state()).slate.open) await k.close(); await k.settle()
   await byTheNames(t, k, show)
@@ -134,7 +140,7 @@ export default test => {
     await k.apply(); await until(s => !s.slate.busy, { why: 'the end of the apply', max: 60_000 }); assert.match(await output(), /SiteOccupied/); await until(s => /By people|By \*people/.test(s.bark ?? ''), { why: 'occupied', max: 40_000 }); await show('10-occupied')
     assert.ok(!(await state()).solved.includes('ring'))
     await page.locator('textarea').focus(); await page.keyboard.press('Control+End'); await page.keyboard.type(ADOPT); await k.swap()
-    await readAloud(t, k, show, /Written in/); await finale(t, show)
+    await readAloud(t, k, show, /Written in/); await hear(t, /Four hundred and twelve/, 90_000); await finale(t, show)
     if ((await state()).slate.open) await k.close(); await k.settle()
     // The car runs again, now that the main does.
     await k.walk(45.2, 0.2); await k.leap('ArrowRight', { up: 640 }); await k.walk(64, 0.3); await page.evaluate(() => { window.__game.game.rate = 1 })
@@ -144,6 +150,6 @@ export default test => {
     await t.hold('ArrowLeft', 420); await until(s => s.player.grounded && Math.abs(s.player.y / T - 54) < 0.3, { why: 'the last plate' }); await k.walk(59.3, 0.2); await k.leap('ArrowLeft', { up: 420 })
     await page.evaluate(() => { window.__game.game.rate = 3 })
     assert.ok(Math.abs((await k.pos()).y - 51) < 0.1, JSON.stringify(await k.pos()))
-    await over(t, k, show, { word: /altered the page|alter the town/, card: /In the book: Small Hours\. ?\s*Changes wanted: none\./ })
+    await over(t, k, show, { word: /went round and knocked/, card: /In the book: Small Hours\. ?\s*Changes wanted: none\./ })
   })
 }

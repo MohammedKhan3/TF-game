@@ -52,7 +52,7 @@ test('init and plan: versions that do not fit', () => {
   assert.match(flat(w.run('terraform init -upgrade')), /no available releases match the given constraints >= 9\.0\.0 To see which modules/)
 })
 test('s3: a held lock and force-unlock', () => {
-  const s3 = 'terraform {\n  backend "s3" {\n    bucket       = "archive"\n    key          = "reach/x"\n    region       = "farrow"\n    use_lockfile = true\n  }\n}\nresource "terraform_data" "a" {\n}\n'
+  const s3 = 'terraform {\n  backend "s3" {\n    bucket       = "archive"\n    key          = "reach/x"\n    region       = "eu-west-1"\n    use_lockfile = true\n  }\n}\nresource "terraform_data" "a" {\n}\n'
   const w = ws(s3)
   w.run('terraform init')
   const ids = 'RequestID: [0-9A-F]{16}, HostID: [0-9a-z]+,'

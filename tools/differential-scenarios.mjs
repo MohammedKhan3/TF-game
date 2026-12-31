@@ -1,6 +1,10 @@
 // Scenarios for tools/differential.mjs. Each runs its command lines in one directory, first with the real CLI, then here.
 //   {name, files, env?, steps: [{run, stdin?, files? (null deletes), quiet?}], known?: 'why this may differ'}
 // Rules: only `terraform_data`; no `init` when an external provider is named.
+import { DISCLOSED } from './differential-disclosed.mjs'
+import { more as refused } from './differential-more.mjs'
+
+export { DISCLOSED }
 const list = []
 const res = (name, body = '', type = 'terraform_data') => `resource "${type}" "${name}" {\n${body ? `${body}\n` : ''}}\n`
 const INIT = { run: 'terraform init', quiet: true }
@@ -13,15 +17,6 @@ const FOLLOW_ON = new Set(['comma-top', 'semicolon-char', 'backticks', 'single-q
 const line = run => ({ run })
 const A = res('a', '  input = "oak"')
 const TWO = `${res('a', '  input = "oak"')}\n${res('b', '  input = terraform_data.a.output')}`
-export const DISCLOSED = {
-  twice: 'the CLI prints some errors more than once (structural ones in `init`, stray labels everywhere)',
-  first: 'only the first syntax error of a file is reported',
-  help: 'help texts are shorter',
-  near: 'where several command names are equally near, the CLI suggests one of them at random',
-  order: 'undeclared variables are listed in the order of the file; the CLI has no fixed order',
-  zero: 'dividing by zero is an error (the CLI produces an infinite number that it cannot show)',
-  digits: 'numbers have about 16 significant digits',
-}
 
 // ---- command line (T1, T3)
 add('cli-init-positional', A, ['init foo', 'init foo bar'])
@@ -483,13 +478,13 @@ add('providers-only', NEED, ['providers', 'graph'])
 add('providers-without-lock', BOTH, ['graph'])
 
 // ---- the page in next/ (U2) and other pages whose backend is not ready. Never `init`: this backend is remote.
-const NEXT = 'terraform {\n  required_providers {\n    reach = {\n      source  = "farrow/reach"\n      version = "~> 2.0"\n    }\n  }\n\n  backend "s3" {\n    bucket = "archive"\n    key    = "next/terraform.tfstate"\n    region = "farrow"\n  }\n}\n\nmodule "caretaker" {\n  source = "./caretaker"\n\n  coat = "mended"\n}\n'
+const NEXT = 'terraform {\n  required_providers {\n    reach = {\n      source  = "farrow/reach"\n      version = "~> 2.0"\n    }\n  }\n\n  backend "s3" {\n    bucket = "archive"\n    key    = "next/terraform.tfstate"\n    region = "eu-west-1"\n  }\n}\n\nmodule "caretaker" {\n  source = "./caretaker"\n\n  coat = "mended"\n}\n'
 const EVERY = ['validate', 'plan', 'apply', 'destroy', 'refresh', 'output', 'output coat', 'output -json', 'show', 'show -json', 'state list', 'state show module.caretaker', 'state show terraform_data.a', 'state rm terraform_data.a', 'state mv terraform_data.a terraform_data.b', 'state pull', 'taint terraform_data.a', 'untaint terraform_data.a', 'import terraform_data.a x', 'force-unlock x', 'force-unlock -force x', 'graph', 'providers', line('echo 1 | terraform console')]
 const quietly = steps => steps.filter(x => typeof x === 'string')
 add('next-page', NEXT, quietly(EVERY))
 add('backend-not-ready', NEXT.replace(/module[\s\S]*$/, A), quietly(EVERY))
 add('backend-not-ready-lock', { 'main.tf': NEXT.replace(/module[\s\S]*$/, A), [LOCKFILE]: lockFile({ 'farrow/reach': ['2.1.0', '~> 2.0'] }) }, ['plan', 'state list', 'output', 'force-unlock x'])
-add('backend-syntax-error', { 'main.tf': NEXT.replace('region = "farrow"', 'region = ') }, ['validate', 'plan', 'state list', 'output', 'show', 'state show terraform_data.a', 'state rm terraform_data.a', 'taint terraform_data.a'])
+add('backend-syntax-error', { 'main.tf': NEXT.replace('region = "eu-west-1"', 'region = ') }, ['validate', 'plan', 'state list', 'output', 'show', 'state show terraform_data.a', 'state rm terraform_data.a', 'taint terraform_data.a'])
 add('syntax-every-command', syntax['missing-value'], quietly(EVERY))
 add('undeclared-every-command', 'output "x" {\n  value = var.nope\n}\n', [INIT, ...quietly(EVERY)])
 add('module-missing-every-command', 'module "m" {\n  source = "./m"\n}\n', quietly(EVERY))
@@ -559,4 +554,4 @@ add('refresh-moved', A, [INIT, APPLY, { run: 'terraform refresh', files: { 'main
 add('refresh-variable', SPAN, [INIT, 'refresh -input=false', { run: 'terraform refresh', stdin: '4\n' }, 'refresh -var span=5', 'output'])
 add('refresh-output-removed', 'output "x" {\n  value = 1\n}\noutput "y" {\n  value = 2\n}\n', [INIT, APPLY, { run: 'terraform refresh', files: { 'main.tf': 'output "x" {\n  value = 3\n}\n' } }, 'output'])
 
-export const scenarios = list
+export const scenarios = [...list, ...refused]

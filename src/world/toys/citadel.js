@@ -59,6 +59,7 @@ defineEntity('guest', {
     const s = e.spots?.findLast(q => test(q.when, w))
     if (s && s !== e.at) { if (w.t > 1 && Math.abs(s.y - e.y) < 4 && Math.abs(s.x - e.x) < px(14) && !s.cut) e.walkTo = s.x; else { e.x = s.x; e.y = s.y; delete e.walkTo } e.at = s; if (s.face) e.face = s.face }
     ENTITIES.npc.update(e, dt, w)
+    if (w.gaze && e.walkTo === undefined) e.face = w.gaze // something worth turning round for
     if (e.k !== 1) e.k = Math.min(1, (e.k ?? (w.t < 1 ? 1 : 0)) + dt * 2.2)
   },
   draw(g, e, w) { g.globalAlpha = e.k ?? 1; ENTITIES.npc.draw(g, e, w) },

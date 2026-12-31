@@ -1,11 +1,12 @@
 // Lazy evaluation of a module tree. Values are computed on demand and memoised per module instance.
-import { collect, didYouMean, err, fail, TfError } from './diag.js'
+import { collect, didYouMean, err, fail, TfError, warn } from './diag.js'
+import { notStatic, partsOf, restRange, targetOf } from './address.js'
 import { evalExpr, traversals, valueNotes } from './eval.js'
 import { findProviderBlock, missing, providerSource, unsupportedBlock } from './config.js'
 import { checkRef, parseRef, resKey } from './refs.js'
-import { convert, ConvError, deepSens, fromJS, kind, listT, mark, nul, num, object, str, toJS, tuple, typeName, unknown } from './types.js'
+import { convert, ConvError, deepSens, deepUnmark, fromJS, kind, listT, mark, nul, num, object, str, toJS, tuple, typeName, unknown } from './types.js'
 import { wholeObject } from './provider.js'
-import { keyText } from './store.js'
+import { configAddr, keyText } from './store.js'
 
 const NOWHERE = { file: '', start: { line: 0, col: 0, off: 0 }, end: { line: 0, col: 0, off: 0 } }
 /** `var` without a name is followed by a second error in the CLI: about an object with an empty name, at no position. */
@@ -55,7 +56,7 @@ export class Evaluator {
   }
 
   // --- scopes
-  scope(mi, rep = {}, self = null) { return { resolve: t => this.resolve(mi, rep, self, t), quiet: this.validate, check: e => traversals(e).flatMap(t => this.badRef(mi, rep, self, t)) } }
+  scope(mi, rep = {}, self = null) { return { resolve: t => this.resolve(mi, rep, self, t), check: e => traversals(e).flatMap(t => this.badRef(mi, rep, self, t)) } }
   eval(expr, mi, rep, self) { return evalChecked(expr, this.scope(mi, rep, self)) }
   /** What is wrong with a reference, without evaluating it. */
   badRef(mi, rep, self, t) {
@@ -88,11 +89,13 @@ export class Evaluator {
     return memo(mi.vars, name, () => {
       const v = mi.mod.variables.get(name)
       if (!mi.parent && this.badVars.has(name)) throw silent()
-      if (!mi.parent) return this.validate ? mark(unknown(v.type), v.sensitive) : this.vars.get(name) ?? nul(v.type)
+      if (!mi.parent && this.validate) { this.checkVariable(v, unknown(v.type), mi); return mark(unknown(v.type), v.sensitive) }
+      if (!mi.parent) return this.vars.get(name) ?? nul(v.type)
       const arg = mi.mod.call.args.get(name)
       let val = v.default ?? nul(v.type)
       if (arg) {
-        const raw = this.eval(arg.expr, mi.parent, mi.rep)
+        // While checking, any argument may use each and count, as in the CLI.
+        const raw = this.eval(arg.expr, mi.parent, this.validate ? { count: unknown('number'), each: { key: unknown('string'), value: unknown() }, ...mi.rep } : mi.rep)
         try { val = convert(raw, v.type) } catch (e) {
           if (!(e instanceof ConvError)) throw e
           fail('Invalid value for input variable', `The given value is not suitable for ${mi.prefix}var.${name} declared at ${where(v.block)}: ${e.message}.`, arg.expr.range)
@@ -100,32 +103,59 @@ export class Evaluator {
         if (val.v === null && !v.nullable && v.default) val = v.default
       } else if (v.required) throw silent()
       this.checkVariable(v, val, mi, arg?.expr.range)
-      return mark(val, v.sensitive)
+      return mark(this.validate ? unknown(v.type) : val, v.sensitive)
     })
   }
   /** Runs validation blocks. Used for root variables too (range = where the value was given). */
-  checkVariable(v, val, mi, range = v.block.hdrRange) {
+  checkVariable(v, val, mi, range = v.block.hdrRange, rules = v.validations) {
     const diags = []
-    for (const c of v.validations) {
-      const scope = { resolve: t => (t.root === 'var' && t.steps[0]?.name === v.name ? { val: mark(val, v.sensitive), used: 1 } : this.resolve(mi, {}, null, t)), quiet: this.validate }
-      const cond = c.body.attrs.get('condition').expr
-      const ok = evalExpr(cond, scope)
-      if (!ok.known || (ok.t === 'bool' && ok.v)) continue
-      const msg = evalExpr(c.body.attrs.get('error_message').expr, scope)
+    const own = { val: mark(val, v.sensitive), used: 1 }
+    const scope = { resolve: t => (t.root === 'var' && t.steps[0]?.name === v.name ? own : this.resolve(mi, {}, null, t)) }
+    const A = (c, n) => c.body.attrs.get(n).expr
+    const bad = rules.flatMap(c => ['condition', 'error_message'].flatMap(n => this.scope(mi).check(A(c, n))))
+    if (bad.length) throw new TfError(bad)
+    for (const c of rules) {
+      const [cond, message] = [A(c, 'condition'), A(c, 'error_message')]
+      const ok = collect(diags, () => evalExpr(cond, scope))
+      const e0 = diags.length
+      let msg = collect(diags, () => evalExpr(message, scope))
+      if (!ok || diags.length > e0 || !ok.known) continue
+      const no = detail => diags.push(err('Invalid variable validation result', detail, cond.range, { values: valueNotes(cond, scope) }))
+      if (ok.v === null) { no('Validation condition expression must return either true or false, not null.'); continue }
+      let yes
+      try { yes = convert(ok, 'bool').v } catch (e) { if (!(e instanceof ConvError)) throw e; no(`Invalid validation condition result value: ${e.message}.`); continue }
+      if (yes) continue
+      const about = (summary, detail, because) => diags.push(err(summary, detail, message.range, { values: valueNotes(message, scope, because) }))
+      let text = ''
+      if (!msg.known) {
+        if (!this.validate) about('Invalid error message', 'Unsuitable value for error message: expression refers to values that won\'t be known until the apply phase.', 'unknown')
+        continue
+      }
+      if (msg.v !== null) {
+        try { msg = convert(msg, 'string'); text = msg.v.trim() } catch (e) { if (!(e instanceof ConvError)) throw e; about('Invalid error message', `Unsuitable value for error message: ${e.message}.`) }
+        if (text && deepSens(msg)) {
+          about('Error message refers to sensitive values', 'The error expression used to explain this condition refers to sensitive values. Terraform will not display the resulting message.\n\nYou can correct this by removing references to sensitive values, or by carefully using the nonsensitive() function if the expression will not reveal the sensitive data.')
+          text = 'The error message included a sensitive value, so it will not be displayed.'
+        }
+      }
       const r = c.hdrRange
-      diags.push(err('Invalid value for variable', `${deepSens(msg) ? 'The error message included a sensitive value, so it will not be displayed.' : msg.v}\n\nThis was checked by the validation rule at ${r.file}:${r.start.line},${r.start.col}-${r.end.col}.`, range, { values: valueNotes(cond, scope) }))
+      diags.push(err('Invalid value for variable', `${text || 'Failed to evaluate condition error message.'}\n\nThis was checked by the validation rule at ${r.file}:${r.start.line},${r.start.col}-${r.end.col}.`, range, { values: valueNotes(cond, scope) }))
     }
     if (diags.length) throw new TfError(diags)
   }
   output(mi, name) {
     return memo(mi.outputs, name, () => {
       const o = mi.mod.outputs.get(name)
+      const failed = this.validate ? [] : this.conditions('Module output value precondition failed', o.preconditions, mi, {}, null)
+      if (failed.some(d => d.severity === 'error')) throw new TfError(failed)
       return mark(this.eval(o.expr, mi), o.sensitive)
     })
   }
   moduleValue(mi, call) {
     if (!call.child) return unknown()
-    const one = c => object([...c.mod.outputs.keys()].map(n => [n, this.output(c, n)]))
+    // `validate` does not know yet which outputs of a module are sensitive.
+    const seen = v => (this.validate ? deepUnmark(v) : v)
+    const one = c => object([...c.mod.outputs.keys()].map(n => [n, seen(this.output(c, n))]))
     if (this.validate && (call.count || call.forEach)) {
       const v = one(this.moduleInstances(mi, call)[0].mi)
       return unknown(call.count ? listT(v.t) : { k: 'map', e: v.t })
@@ -162,7 +192,6 @@ export class Evaluator {
     const scope = this.scope(mi)
     const raw = evalChecked(e, scope)
     const no = d => fail('Invalid count argument', d, e.range, { values: valueNotes(e, scope) })
-    if (raw.s) no('Sensitive values, or values derived from sensitive values, cannot be used as count arguments. If used, the sensitive value could be exposed as a count index.')
     if (raw.v === null) no('The given "count" argument value is null. An integer is required.')
     let v
     try { v = convert(raw, 'number') } catch (x) { return fail('Incorrect value type', `Invalid expression value: ${x.message}.`, e.range) }
@@ -177,22 +206,23 @@ export class Evaluator {
   forEachOf(mi, e) {
     const scope = this.scope(mi)
     const v = evalChecked(e, scope)
-    const no = (d, s = 'Invalid for_each argument') => fail(s, d, e.range, { values: valueNotes(e, scope) })
-    if (deepSens(v) && (v.s || v.t.k === 'set')) no('Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.')
+    const no = (d, s = 'Invalid for_each argument', because) => fail(s, d, e.range, { values: valueNotes(e, scope, because) })
+    if (deepSens(v) && (v.s || v.t.k === 'set')) no('Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.', undefined, 'sensitive')
     if (v.v === null) no('The given "for_each" argument value is unsuitable: the given "for_each" argument value is null. A map, or set of strings is allowed.')
     const k = kind(v.t)
     if (!['map', 'object', 'set', 'dynamic'].includes(k)) no(`The given "for_each" argument value is unsuitable: the "for_each" argument must be a map, or set of strings, and you have provided a value of type ${typeName(v.t)}.`)
     if (k === 'set' && v.t.e !== 'string' && v.t.e !== 'dynamic') no(`The given "for_each" argument value is unsuitable: "for_each" supports maps and sets of strings, but you have provided a set containing type ${typeName(v.t.e)}.`, 'Invalid for_each set argument')
+    const nulls = v.known && Array.isArray(v.v) && v.v.some(x => x.v === null)
+    if (nulls) no('The given "for_each" argument value is unsuitable: "for_each" sets must not contain null values.', 'Invalid for_each set argument')
     if (!v.known) {
       if (this.validate) return null
       const tail = '\n\nAlternatively, you could use the -target planning option to first apply only the resources that the for_each value depends on, and then apply a second time to fully converge.'
       no(k === 'set'
         ? `The "for_each" set includes values derived from resource attributes that cannot be determined until apply, and so Terraform cannot determine the full set of keys that will identify the instances of this resource.\n\nWhen working with unknown values in for_each, it's better to use a map value where the keys are defined statically in your configuration and where only the values contain apply-time results.${tail}`
-        : `The "for_each" map includes keys derived from resource attributes that cannot be determined until apply, and so Terraform cannot determine the full set of keys that will identify the instances of this resource.\n\nWhen working with unknown values in for_each, it's better to define the map keys statically in your configuration and place apply-time results only in the map values.${tail}`)
+        : `The "for_each" map includes keys derived from resource attributes that cannot be determined until apply, and so Terraform cannot determine the full set of keys that will identify the instances of this resource.\n\nWhen working with unknown values in for_each, it's better to define the map keys statically in your configuration and place apply-time results only in the map values.${tail}`, undefined, 'unknown')
     }
     if (this.validate) return null
     if (Array.isArray(v.v)) {
-      if (v.v.some(x => x.v === null)) no('The given "for_each" argument value is unsuitable: "for_each" sets must not contain null values.', 'Invalid for_each set argument')
       return v.v.map(x => [x.v, x])
     }
     return [...v.v]
@@ -286,15 +316,46 @@ export class Evaluator {
     for (const b of blocks) {
       collect(diags, () => {
         const scope = this.scope(mi, rep, self)
-        const e = b.body.attrs.get('condition').expr
-        const v = evalChecked(e, scope)
-        if (!v.known && warnUnknown) diags.push(err('Check block assertion known after apply', 'The condition could not be evaluated at this time, a result will be known when this plan is applied.', e.range, { values: valueNotes(e, { ...scope, quiet: true }) }))
-        if (!v.known || v.v === true) return
-        const msg = evalExpr(b.body.attrs.get('error_message').expr, scope)
-        diags.push(err(kindName, msg.known ? String(msg.v) : 'The error message is not yet known.', e.range, { values: valueNotes(e, scope) }))
+        const [e, m] = ['condition', 'error_message'].map(n => b.body.attrs.get(n).expr)
+        const text = this.message(b, scope, diags)
+        const v = evalExpr(e, scope)
+        const no = detail => diags.push(err('Invalid condition result', detail, e.range, { values: valueNotes(e, scope) }))
+        if (diags.some(d => d.severity === 'error' && d.range === m.range)) return
+        if (!v.known && warnUnknown) diags.push(err('Check block assertion known after apply', 'The condition could not be evaluated at this time, a result will be known when this plan is applied.', e.range, { values: valueNotes(e, scope) }))
+        if (!v.known) return
+        if (v.v === null) { no('Condition expression must return either true or false, not null.'); return }
+        let ok
+        try { ok = convert(v, 'bool').v } catch (x) { if (!(x instanceof ConvError)) throw x; no(`Invalid condition result value: ${x.message}.`); return }
+        if (!ok) diags.push(err(kindName, text || 'This check failed, but has an invalid error message as described in the other accompanying messages.', e.range, { values: valueNotes(e, scope) }))
       })
     }
     return diags
+  }
+  /** What `validate` finds in a rule. */
+  checkRuleBlock(b, mi, rep, self = null) {
+    const scope = this.scope(mi, rep, self)
+    this.ruleRefs(b, scope)
+    const diags = []
+    for (const a of b.body.attrs.values()) collect(diags, () => evalExpr(a.expr, scope))
+    if (diags.length) throw new TfError(diags)
+  }
+  /** Reports wrong references in the condition and the message of a rule. `self` is also missing as a plain variable then. */
+  ruleRefs(b, scope) {
+    const bad = ['condition', 'error_message'].flatMap(n => scope.check(b.body.attrs.get(n).expr))
+    if (bad.length) throw new TfError(bad.flatMap(d => (d.summary === 'Invalid "self" reference' ? [d, err('Unknown variable', 'There is no variable named "self".', d.range)] : d)))
+  }
+  /** The error message of a condition; it is worked out even when the condition holds. */
+  message(b, scope, diags) {
+    const [e, m] = ['condition', 'error_message'].map(n => b.body.attrs.get(n).expr)
+    this.ruleRefs(b, scope)
+    let msg = evalExpr(m, scope)
+    const no = detail => diags.push(err('Invalid error message', `Unsuitable value for error message: ${detail}.`, m.range, { values: valueNotes(m, scope) }))
+    try { msg = convert(msg, 'string') } catch (x) { if (!(x instanceof ConvError)) throw x; no(x.message); return '' }
+    if (!msg.known) return ''
+    if (msg.v === null) { no('must not be null'); return '' }
+    if (!deepSens(msg)) return msg.v.trim()
+    diags.push(warn('Error message refers to sensitive values', 'The error expression used to explain this condition refers to sensitive values, so Terraform will not display the resulting message.\n\nYou can correct this by removing references to sensitive values, or by carefully using the nonsensitive() function if the expression will not reveal the sensitive data.', m.range, { values: valueNotes(m, scope) }))
+    return ''
   }
 }
 /** Suggests the other kind of block when the type exists only there. */
@@ -302,6 +363,56 @@ function otherKind(r, p) {
   if (r.mode === 'managed' && p.dataSources[r.type]) return `\n\nDid you intend to use the data source "${r.type}"? If so, declare this using a "data" block instead of a "resource" block.`
   if (r.mode === 'data' && p.resources[r.type]) return `\n\nDid you intend to use the managed resource type "${r.type}"? If so, declare this using a "resource" block instead of a "data" block.`
   return ''
+}
+/** Finds the resource block that an import block names. */
+export function importTarget(m, i) {
+  const addr = m.prefix + (i.target.module ? configAddr(i.target.module) : '')
+  const mod = [...m.walk()].find(c => c.addr === (i.target.module ? addr : m.addr))
+  return { mod, res: mod?.resources.get(`${i.target.type}.${i.target.name}`) ?? null }
+}
+/** What `validate` can tell about an import block. Those in child modules are left to the plan, as in the CLI. */
+function checkImport(ev, m, i) {
+  const no = (detail, range = i.toExpr.range, summary = "Invalid import 'to' expression") => fail(summary, detail, range)
+  const { mod, res } = importTarget(m, i)
+  if (!res) {
+    if (mod !== m || m.parent) no(`Resource ${mod.prefix}${i.target.type}.${i.target.name} not found. Only resources within the root module are eligible for config generation.`, undefined, 'Configuration for import target does not exist')
+    if (i.target.key !== undefined || i.dynamic) no('The given import block is not compatible with config generation. The -generate-config-out option cannot be used with import blocks which use for_each, or resources which use for_each or count.', undefined, 'Configuration for import target does not exist')
+  }
+  if (m.parent) return
+  const own = traversals(i.id).find(t => { const r = parseRef(t); return r.kind === 'resource' && r.mode === 'managed' && r.type === i.target.type && r.name === i.target.name })
+  if (own) no('The import ID cannot reference the resource being imported.', own.range, 'Invalid import id argument')
+  if (i.dynamic) throw new TfError([notStatic(i.toExpr.range), err('Invalid address', 'A resource instance address is required here. The module path must be followed by a resource instance specification.', NOWHERE)])
+  if (res) {
+    const k = typeof i.target.key
+    if (k === 'string' && !res.forEach) no('The target resource does not use for_each.')
+    if (k === 'number' && !res.count) no('The target resource does not use count.')
+    if (k === 'undefined' && res.forEach) no('The target resource is using for_each.')
+    if (k === 'undefined' && res.count) no('The target resource is using count.')
+  }
+  importId(ev, ev.rootInst, i.id, true)
+}
+/** The id of an import block. unknownOk: while the configuration is only checked. */
+export function importId(ev, mi, e, unknownOk = false) {
+  const no = d => fail('Invalid import id argument', d, e.range)
+  const raw = ev.eval(e, mi)
+  let v
+  try { v = convert(raw, 'string') } catch (x) { if (!(x instanceof ConvError)) throw x; return fail('Incorrect value type', `Invalid expression value: ${x.message}.`, e.range) }
+  if (v.v === null) no('The import ID cannot be null.')
+  if (!v.known) return unknownOk ? null : no('The import block "id" argument depends on resource attributes that cannot be determined until apply, so Terraform cannot plan to import this resource.')
+  return v.v === '' ? no('The import ID value evaluates to an empty string, please provide a non-empty value.') : v.v
+}
+/** The entries of depends_on name whole objects. Anything more is refused, whether the object exists or not. */
+function checkDepends(list, m, diags) {
+  for (const t of list) {
+    const r = parseRef(t)
+    if (r.error) { diags.push(r.error); continue }
+    let used = r.used
+    if (r.kind === 'resource' && r.key !== undefined) used++
+    if (r.kind === 'module') { if (t.steps[1]?.idx !== undefined) used++; if (t.steps[used]?.name !== undefined) used++ }
+    if (t.steps.length > used) { diags.push(err('Invalid depends_on reference', 'References in depends_on must be to a whole object (resource, etc), not to an attribute of an object.', t.quoted ? t.range : restRange(t, partsOf(t), used + 1))); continue }
+    const d = checkRef(t, m, {})
+    if (d && d.summary !== 'Missing resource instance key') diags.push(d)
+  }
 }
 const where = b => `${b.hdrRange.file}:${b.hdrRange.start.line},${b.hdrRange.start.col}-${b.hdrRange.end.col}`
 
@@ -314,6 +425,9 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
       if (!r.provider.alias || findProviderBlock(m, r.provider.name, r.provider.alias)) continue
       const at = `${m.prefix}provider["${providerSource(m, r.provider.name)}"].${r.provider.alias}`
       diags.push(err('Provider configuration not present', `To work with ${r.addr} its original provider configuration at ${at} is required, but it has been removed. This occurs when a provider configuration is removed while objects created by that provider still exist in the state. Re-add the provider configuration to destroy ${r.addr}, after which you can remove the provider configuration again.`))
+    }
+    for (const i of m.imports) {
+      if (!importTarget(m, i).mod) diags.push(err('Configuration for import target does not exist', `The configuration for the given import target ${i.to} does not exist. All target instances must have an associated configuration to be imported.`, i.toExpr.range))
     }
   }
   if (diags.length) return diags
@@ -328,15 +442,17 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
         r.badType = true
       }
       for (const i of r.lifecycle.ignore === 'all' ? [] : r.lifecycle.ignore) {
-        if (p && table?.[r.type] && !(i.name in table[r.type].attrs)) diags.push(err('Unsupported attribute', `This object has no argument, nested block, or exported attribute named "${i.name}".${didYouMean(i.name, Object.keys(table[r.type].attrs))}`, i.range))
+        const def = p && table?.[r.type]
+        if (def && i.name in def.attrs && def.attrs[i.name].computed && !def.attrs[i.name].optional && r.mode === 'managed') diags.push(warn('Redundant ignore_changes element', `Adding an attribute name to ignore_changes tells Terraform to ignore future changes to the argument in configuration after the object has been created, retaining the value originally configured.\n\nThe attribute ${i.name} is decided by the provider alone and therefore there can be no configured value to compare with. Including this attribute in ignore_changes has no effect. Remove the attribute from ignore_changes to quiet this warning.`, r.block.hdrRange, { context: `resource "${r.type}" "${r.name}"` }))
+        if (def && !(i.name in def.attrs)) diags.push(err('Unsupported attribute', `This object has no argument, nested block, or exported attribute named "${i.name}".${didYouMean(i.name, Object.keys(table[r.type].attrs))}`, i.range))
       }
-      for (const t of [...r.dependsOn, ...r.lifecycle.triggeredBy]) { const d = checkRef(t, m, {}); if (d && d.summary !== 'Missing resource instance key') diags.push(d) }
+      checkDepends(r.dependsOn, m, diags)
     }
     for (const c of m.calls.values()) {
       for (const n of c.missing ?? []) diags.push(missing(n, c.block))
-      for (const t of c.dependsOn) { const d = checkRef(t, m, {}); if (d) diags.push(d) }
+      checkDepends(c.dependsOn, m, diags)
     }
-    for (const o of m.outputs.values()) for (const t of o.dependsOn) { const d = checkRef(t, m, {}); if (d) diags.push(d) }
+    for (const o of m.outputs.values()) checkDepends(o.dependsOn, m, diags)
     for (const [n, l] of m.locals) {
       if (traversals(l.expr).some(t => t.root === 'local' && t.steps[0]?.name === n)) diags.push(err('Self-referencing local value', `Local value local.${n} cannot use its own result as part of its expression.`, l.expr.range))
     }
@@ -348,6 +464,7 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
 
   const ev = new Evaluator({ root, registry, validate: true })
   ev.onError = e => diags.push(...e.diags)
+  for (const m of root.walk()) for (const i of m.imports) collect(diags, () => checkImport(ev, m, i))
   for (const mi of ev.instances()) {
     const m = mi.mod
     const run = fn => collect(diags, fn)
@@ -363,8 +480,7 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
       const rep = reps ? reps[0]?.rep ?? {} : r.count ? { count: unknown('number') } : { each: { key: unknown('string'), value: unknown() } }
       // Go through the memo for single resources so that errors are not reported again by references to it.
       run(() => (r.count || r.forEach ? ev.config(mi, r, rep) : ev.resource(mi, r)))
-      const self = unknown()
-      for (const b of [...r.lifecycle.preconditions, ...r.lifecycle.postconditions]) for (const a of b.body.attrs.values()) run(() => ev.eval(a.expr, mi, rep, self))
+      for (const [self, blocks] of [[null, r.lifecycle.preconditions], [unknown(), r.lifecycle.postconditions]]) for (const b of blocks) run(() => ev.checkRuleBlock(b, mi, rep, self))
     }
     for (const o of m.outputs.values()) {
       if (!o.expr) continue
@@ -373,7 +489,8 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
         if (!mi.parent && deepSens(v) && !o.sensitive) throw new TfError(sensitiveOutput(o))
       })
     }
-    for (const c of m.checks) for (const a of c.asserts) { for (const x of a.body.attrs.values()) run(() => ev.eval(x.expr, mi)) }
+    for (const c of m.checks) for (const a of c.asserts) run(() => ev.checkRuleBlock(a, mi))
+    for (const o of m.outputs.values()) for (const p of o.preconditions) run(() => ev.checkRuleBlock(p, mi))
   }
   return diags
 }

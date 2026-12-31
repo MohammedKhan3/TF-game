@@ -36,6 +36,7 @@ function checkSafe(s) {
   const external = [...text.matchAll(/^\s*(resource|data|provider|ephemeral)\s+"([^"]+)"/gm)].some(m => m[2] !== 'terraform_data' && m[2] !== 'terraform') || /required_providers/.test(text)
   const init = s.steps.some(x => /\binit\b/.test(x.run))
   if (init && external && !s.builtinOnly) throw new Error(`${s.name}: init with an external provider is not allowed`)
+  if (init && /backend\s+"(s3|http|gcs|azurerm|consul|cos|kubernetes|oci|oss|pg|remote)"/.test(text)) throw new Error(`${s.name}: init with a remote backend is not allowed`)
   if (/provisioner|local-exec|remote-exec/.test(text) && s.steps.some(x => /\b(apply|destroy)\b/.test(x.run))) throw new Error(`${s.name}: provisioners must not run`)
   if (/https?:|git::/.test(text) && init) throw new Error(`${s.name}: remote sources are not allowed`)
 }

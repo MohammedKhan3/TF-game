@@ -32,6 +32,8 @@ test('T3: every real block and argument is called unsupported', () => {
   const inside = {
     '': b => b, terraform: b => `terraform {\n${b}\n}\n`, resource: b => `resource "terraform_data" "a" {\n${b}\n}\n`, data: b => `data "terraform_data" "a" {\n${b}\n}\n`, provider: b => `provider "reach" {\n${b}\n}\n`, check: b => `check "a" {\n${b}\n}\n`,
     lifecycle: b => `resource "terraform_data" "a" {\n  lifecycle {\n${b}\n  }\n}\n`, output: b => `output "a" {\n  value = 1\n${b}\n}\n`, variable: b => `variable "a" {\n${b}\n}\n`, module: b => `module "a" {\n  source = "./m"\n${b}\n}\n`, import: b => `import {\n  to = terraform_data.a\n  id = "x"\n${b}\n}\n`,
+    'backend s3': b => `terraform {\n  backend "s3" {\n    bucket = "b"\n    key    = "k"\n    region = "eu-west-1"\n${b}\n  }\n}\n`,
+    'backend http': b => `terraform {\n  backend "http" {\n    address = "https://x"\n${b}\n  }\n}\n`,
   }
   for (const [where, list, form] of [...Object.entries(REAL_BLOCKS).map(([w, l]) => [w, l, b => `${b} "x" {\n}`]), ...Object.entries(REAL_ARGUMENTS).map(([w, l]) => [w, l, a => `${a} = true`])]) {
     for (const b of list) {
