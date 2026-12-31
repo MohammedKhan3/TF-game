@@ -48,14 +48,14 @@ export class Slate {
     // One set of tools for page and terminal: always on screen, whichever of the two a small screen shows.
     const both = (word, small) => [h('span.lg', {}, word), h('span.sm', {}, small)]
     this.tools = h('div.tools', {}, this.sim, this.ask = h('button.x.ask', { onclick: () => game.hint(), 'aria-label': 'Ask Nib' }, both('ask Nib', icon('hint'))), h('button.x', { onclick: () => game.ui.restore(), 'aria-label': 'Restore the page or the place' }, both('restore', icon('back'))), h('button.x.shut', { onclick: () => game.closeSlate(), 'aria-label': 'Close the slate (Escape)' }, both('esc', icon('close'))))
-    this.swap = h('div.swap', { role: 'tablist' }, h('button', { onclick: () => this.pane('ed') }, 'Page'), h('button', { onclick: () => this.pane('term') }, 'Terminal'))
+    this.swap = h('div.swap', { role: 'tablist' }, h('button', { onclick: () => this.pane('ed') }, 'Page'), h('button', { onclick: () => { this.pane('term'); this.el.classList.remove('peek') } }, 'Terminal'))
     this.el = h('section.slate', { hidden: true, 'aria-label': 'Slate' }, this.back, this.swap, h('div.slate-in', {}, this.edPane, this.termPane), this.tools, h('div.sr', {}, 'Control+Enter moves between page and terminal. Escape closes the slate.'))
     root.append(this.el)
     this.pane('ed')
     this.wire()
   }
   get ws() { return this.game.ws }
-  pane(p) { this.el.dataset.pane = p; [...this.swap.children].forEach((b, i) => b.classList.toggle('on', (i === 0) === (p === 'ed'))) }
+  pane(p) { this.el.dataset.pane = p; if (p === 'ed') this.el.classList.remove('peek'); [...this.swap.children].forEach((b, i) => b.classList.toggle('on', (i === 0) === (p === 'ed'))) }
 
   wire() {
     const { area, inp } = this
@@ -115,11 +115,13 @@ export class Slate {
   }
   /** Forgets everything that belongs to the previous level. */
   reset() { this.file = null; this.marks = {}; this.pending = []; this.scroll = {}; this.greeted = false; this.awaiting = null; this.dot = null; clear(this.out); this.say(''); this.prompt(null); this.el.classList.remove('busy') }
+  /** On a very low screen a plan needs the room more than the page does: only the prompt stays, until somebody asks for the rest. */
+  peek(on) { this.el.classList.toggle('peek', on && matchMedia('(max-height: 460px)').matches); if (on) this.pane('term') }
   /** Height that covers the world, in CSS pixels. */
   get height() { return this.el.offsetHeight * (this.el.classList.contains('bow') ? 0.3 : 1) }
   /** Makes way for what was just built, then comes back. Typing goes on meanwhile. */
   bow(s) { if (!this.open) return; this.el.classList.add('bow'); this.bowed = s }
-  hide() { this.open = false; this.bowed = 0; this.el.classList.remove('up', 'bow'); this.el.hidden = true; document.activeElement?.blur() }
+  hide() { this.open = false; this.bowed = 0; this.el.classList.remove('up', 'bow', 'peek'); this.el.hidden = true; document.activeElement?.blur() }
   /** Rebuilds tabs, chips and tray from the workspace. */
   refresh() {
     const ws = this.ws
@@ -215,7 +217,8 @@ export class Slate {
     this.marks = {}
     for (const d of diags ?? []) if (d.file && d.line) (this.marks[d.file] ??= []).push({ line: d.line, text: d.summary, severity: d.severity === 'error' ? 'error' : 'warning' })
     const first = diags?.find(d => d.file && this.ws.files[d.file] !== undefined)
-    if (first) { this.file = first.file; this.say(`${first.file} line ${first.line}: ${first.summary}`) } else this.say('')
+    // A maker's refusal is named by a code; the sentence with the figures is what helps.
+    if (first) { this.file = first.file; const why = /: [A-Z]\w+$/.test(first.summary) && first.detail ? first.detail.split(/(?<=\.) If /)[0] : first.summary; this.say(`${first.file} line ${first.line}: ${why}`) } else this.say('')
     this.refresh()
     if (first) { const lh = parseFloat(getComputedStyle(this.area).lineHeight) || 19; const y = (first.line - 1) * lh; if (y < this.area.scrollTop || y > this.area.scrollTop + this.area.clientHeight - lh * 2) this.area.scrollTop = Math.max(0, y - this.area.clientHeight / 2) }
   }

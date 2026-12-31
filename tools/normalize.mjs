@@ -3,12 +3,13 @@
 // because independent operations may finish in any order. Nothing else is changed.
 import crypto from 'node:crypto'
 
-const PROGRESS = /^- \S+ in( |$)|^\S+( \(deposed object \w+\))?: (Refreshing state|Creating|Creation|Modifying|Modifications|Destroying|Destruction|Reading|Read)/
+const PROGRESS = /^- \S+ in( |$)|^\S+( \(deposed object \w+\))?: (Preparing import|Refreshing state|Creating|Creation|Modifying|Modifications|Destroying|Destruction|Reading|Read)/
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
 
 export function normalize(text) {
   const ids = new Map()
   let s = text.replace(/\x1b\[[0-9;]*m/g, '').replace(/deposed object \w+/g, 'deposed object 0a1b2c3d')
+  s = s.replace(/( complete after )\d+s/g, '$10s') // a busy machine may need a second
   const lines = s.split('\n').map(l => l.replace(/\s+$/, ''))
   const out = []
   for (let i = 0; i < lines.length;) {

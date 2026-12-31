@@ -147,7 +147,7 @@ export default test => {
     await k.use(); await k.read(); await t.until(async () => /never left a page half full/.test(await said()), { why: 'a word on the log' })
     await k.walk(4.5); t.assert.equal(await trail() >= far, true); t.assert.equal((await t.state()).prompt, 'Look at the ash'); await t.shot('prints')
     await k.use(); await k.settle(); t.assert.match(await said(), /from the bed\./)
-    await k.walk(15.4); await k.use(); await k.read(); await t.until(async () => /faced east for years/.test(await said()), { why: 'the window' })
+    await k.walk(15.4); await k.use(); await k.read(); await k.settle(); await t.until(async () => /east every night for years/.test(await said()), { why: 'the window' })
     await t.page.evaluate(() => { const g = window.__game.game; window.__rang = []; const play = g.audio.play.bind(g.audio); g.audio.play = (n, o) => { window.__rang.push(n); return play(n, o) }; g.world.setFlag('coat') })
     await t.teleport(88.5, 12); await t.until(async () => /That's weather/.test(await said()), { why: 'the light far off' })
     t.assert.ok(!(await t.page.evaluate(() => window.__rang)).includes('bell'))

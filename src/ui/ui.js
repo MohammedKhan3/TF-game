@@ -34,7 +34,7 @@ export class UI {
     this.caption = h('div.caption', { hidden: true, 'aria-live': 'polite' })
     this.skipEl = h('button.skip', { hidden: true, onclick: () => game.skipCinematic() }, 'Skip', h('kbd', {}, 'Esc'))
     this.card = h('div.chapter-card', { hidden: true })
-    this.placeEl = h('div.place', { role: 'status' })
+    this.placeEl = h('div.place', { role: 'status', onanimationend: () => this.placeEl.classList.remove('go') })
     root.append(this.placeEl)
     this.planbar = h('div.planbar', { hidden: true })
     root.append(this.hud, this.promptEl, this.barkEl, this.planbar, this.card, this.caption, this.skipEl)
@@ -63,7 +63,7 @@ export class UI {
     this.slate.offer(!!g.director?.hints.ready)
     this.tutor.frame(play && !this.slate.open && !this.dialogue.active && !g.director?.blocking)
     if (this.waiting.length && !this.slate.open) this.nextToast()
-    this.placeEl.hidden = this.slate.open
+    this.placeEl.style.visibility = this.slate.open ? 'hidden' : '' // hidden would restart the animation and show the name again
     const near = play && !this.slate.open && !this.dialogue.active && !g.director?.blocking && !w?.art.pose && w?.nearest
     if (near) {
       const text = w.promptText
@@ -76,11 +76,32 @@ export class UI {
       const who = this.barkLine.who
       // With the slate open, talk sits on its upper edge: the world above belongs to the hologram.
       this.barkEl.classList.toggle('docked', this.slate.open)
-      if (this.slate.open) { this.barkEl.style.transform = ''; this.touch.frame(); return }
+      if (this.slate.open) { this.barkEl.style.transform = this.barkEl.style.translate = ''; this.barkEl.style.top = this.questEl.firstChild ? `${this.questEl.offsetTop + this.questEl.offsetHeight + 6}px` : ''; this.touch.frame(); return }
+      this.barkEl.style.top = ''
       const e = who === 'nib' ? null : w.entities.find(q => q.who === who)
       this.at(this.barkEl, e ? e.x : w.nib.x, (e ? e.y - 78 : w.nib.y - 30) - (near && Math.abs(near.x - (e ? e.x : w.nib.x)) < 260 ? 42 : 0), 14)
     }
     this.touch.frame()
+    this.apart()
+  }
+  /** Prompt, talk and key lesson never share a pixel, nor touch the quest: the later one moves over the earlier one, or under it when there is no room. */
+  apart() {
+    const seen = [this.promptEl, this.barkEl, this.tutor.el].filter(e => !e.hidden)
+    for (const e of [this.promptEl, this.barkEl, this.tutor.el]) if (e.style.translate) e.style.translate = ''
+    if (seen.length < 2) return
+    const home = this.root.getBoundingClientRect()
+    const roof = this.questEl.firstChild ? this.questEl.getBoundingClientRect().bottom + 4 : home.top + 4
+    const put = []
+    for (const e of seen) {
+      const b = e.getBoundingClientRect()
+      const r = { left: b.left, right: b.right, top: b.top, bottom: b.bottom }
+      const hit = () => put.find(q => r.left < q.right + 4 && r.right > q.left - 4 && r.top < q.bottom + 4 && r.bottom > q.top - 4)
+      const move = d => { r.top += d; r.bottom += d }
+      for (let i = 0, q; i < 4 && (q = hit()); i++) move(q.top - 7 - r.bottom)
+      if (r.top < roof) { move(b.top - r.top); for (let i = 0, q; i < 4 && (q = hit()); i++) move(q.bottom + 7 - r.top) }
+      if (r.top !== b.top) e.style.translate = `0 ${Math.round(r.top - b.top)}px`
+      put.push(r)
+    }
   }
   /** Places an element over a world point, kept on screen. */
   at(el, x, y, pad = 10) {

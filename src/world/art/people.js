@@ -62,6 +62,23 @@ export function drawPerson(g, who, x, y, o = {}) {
   g.restore()
 }
 
+/** Somebody who is only a voice in the plumbing: a brass horn on a wall, seen a little from the side. */
+function speakingTube(g, t, talk) {
+  const c = '#d9b44a'
+  const shake = talk * Math.sin(t * 60) * 0.7
+  g.lineCap = 'round'
+  for (const [w, k] of [[24, -0.65], [18, -0.25], [6, 0.25]]) { g.strokeStyle = shade(c, k); g.lineWidth = w; g.beginPath(); g.moveTo(26, -10); g.bezierCurveTo(20, 60, 24, 104, 66, 96); g.stroke() }
+  for (const y of [22, 58]) { g.fillStyle = shade(c, -0.5); g.fillRect(8, y, 32, 9); g.fillStyle = shade(c, 0.1); g.fillRect(8, y, 32, 2.4) }
+  g.save(); g.translate(shake, 0)
+  curve(g, [[60, 86], [80, 74], [104, 44], [118, 80], [104, 128], [80, 112], [60, 106]], true); g.fillStyle = linear(g, 60, 50, 90, 130, [shade(c, 0.35), c, shade(c, -0.6)]); g.fill()
+  g.fillStyle = shade(c, -0.15); g.beginPath(); g.ellipse(110, 85, 24, 44, 0.05, 0, TAU); g.fill()
+  g.fillStyle = radial(g, 104, 86, 40, ['#05030a', '#1b1020', '#5b3f1c']); g.beginPath(); g.ellipse(111, 85, 18, 37, 0.05, 0, TAU); g.fill()
+  g.strokeStyle = shade(c, 0.6); g.lineWidth = 2.2; g.beginPath(); g.ellipse(110, 85, 24, 44, 0.05, 3.6, 5.6); g.stroke()
+  g.restore()
+  g.save(); g.globalCompositeOperation = 'lighter'
+  for (let i = 0; i < 3; i++) { const k = (t * 1.7 + i / 3) % 1; g.strokeStyle = alpha(c, talk * (1 - k) * 0.55); g.lineWidth = 2.4; g.beginPath(); g.ellipse(114 + k * 34, 85, 12 + k * 14, 30 + k * 26, 0, -1.1, 1.1); g.stroke() }
+  glow(g, 150, 30, 90, c, 0.2); g.restore()
+}
 /** Bust portrait, drawn in a 160 x 160 box. `talk` 0..1 opens the mouth, `mood` tilts the brow. */
 export function drawPortrait(g, who, t, talk = 0, mood = 'calm') {
   const P = PEOPLE[who] ?? PEOPLE.slate
@@ -73,6 +90,7 @@ export function drawPortrait(g, who, t, talk = 0, mood = 'calm') {
   for (let i = 0; i < 12; i++) dot(g, (i * 53 + t * (4 + i % 3)) % 170, 160 - ((i * 37 + t * (6 + i % 4)) % 170), 1 + (i % 3))
   if (who === 'slate') { g.save(); g.translate(80, 84); g.rotate(-0.08); g.fillStyle = '#1b2028'; rr(g, -44, -56, 88, 112, 10); g.fill(); g.fillStyle = linear(g, 0, -46, 0, 46, ['#17343a', '#0c1c22']); rr(g, -36, -46, 72, 84, 4); g.fill(); g.fillStyle = c; g.globalAlpha = 0.85; for (let i = 0; i < 6; i++) g.fillRect(-28, -36 + i * 12, 20 + (i * 17) % 36, 3); if (Math.sin(t * 6) > 0) g.fillRect(-28, 34, 9, 3); g.restore(); return }
   if (who === 'nib' || who === 'caretaker') return who
+  if (mood === 'tube') { speakingTube(g, t, talk); return }
   const S = P.skin
   const nod = Math.sin(t * 1.5) * 1.2
   const brow = mood === 'cross' ? 4 : mood === 'worried' || mood === 'sad' ? -4 : 0

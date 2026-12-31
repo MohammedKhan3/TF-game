@@ -13,6 +13,8 @@ const bridge = g => at(g.s.cloud, 'reach_bridge', 'outpost-gorge')
 const lamp = g => at(g.s.cloud, 'reach_lamp', 'way-lamp')
 const has = (g, ...f) => f.every(x => g.flags.has(x))
 const big = g => at(g.s.cloud, 'reach_lamp', 'overlook')
+/** Oil ran short, but the same run took some back: the next one will go through. */
+const freed = g => short(g, 'oil') && (g.last.steps ?? []).some(q => q.type === 'reach_lamp' && q.attrs?.site === 'way-lamp')
 const got = g => g.items.has('lamp')
 
 const chapter = {
@@ -38,9 +40,9 @@ const chapter = {
       ['room', 71, 6, { w: 13, h: 20, style: 'stone' }], ['cable', 77.5, 6, { x2: 77.5, y2: 20, sag: 0 }], ['rings', 77.5, 20, { radii: [3, 6, 9], angles: [-0.08, -0.42, -1.98] }], ['crown', 70, 5, { w: 14 }], ['doorway', 70.5, 26, { w: 1, h: 4 }], ['relic', 78, 28.4, { kind: 'gear', s: 1.3 }], ['window', 82, 10.6, { lit: false, w: 0.8, h: 1.7 }], ['crate', 82.8, 26], ['mushrooms', 81.4, 26], ['banner', 72.4, 7, { h: 3, color: '#5b3a36' }],
       // Ridge
       ['grass', 85.4, 12], ['deadtree', 87.6, 12, { s: 1.3 }], ['vent', 90.5, 12], ['cloth', 90.5, 11.6, { rise: 7.4 }], ['lamppost', 93.2, 12, { h: 3.2, lit: false }], ['bench', 95.4, 4], ['grass', 94.6, 12], ['rock', 91.9, 12, { s: 0.6 }],
-      ['sign', 95.5, 12, { text: 'RIDGE-STEP', w: 2.2 }], ['nail-post', 97.2, 12], ['buried-main', 88, 12.85, { x2: 100 }], ['main-stub', 100, 12.85, { site: 'ridge-step' }], ['relic', 91.5, 15, { kind: 'stones', s: 1.1, tilt: 0.12 }], ['relic', 96, 15.4, { kind: 'arch', s: 1.3 }], ['socket', 99.5, 12], ['far-light', 121, 1.6, { when: 'far' }], ['survey-posts', 100, 12.7, { count: 7 }], ['fog-pool', 103.5, 23, { w: 9 }],
+      ['sign', 95.5, 12, { text: 'RIDGE-STEP', w: 2.2 }], ['nail-post', 97.2, 12], ['buried-main', 88, 12.85, { x2: 100 }], ['main-stub', 100, 12.85, { site: 'ridge-step' }], ['relic', 91.5, 15, { kind: 'stones', s: 1.1, tilt: 0.12 }], ['relic', 96, 15.4, { kind: 'arch', s: 1.3 }], ['socket', 99.5, 12], ['far-light', 113.6, 6.9, { when: 'far' }], ['survey-posts', 100, 12.7, { count: 7 }], ['fog-pool', 103.5, 23, { w: 9 }],
       // Overlook
-      ['socket', 107.5, 12, { flip: true }], ['main-stub', 107, 12.85, { site: 'ridge-step', flip: true }], ['buried-main', 107, 12.85, { x2: 116 }], ['relic', 113, 15.2, { kind: 'gear', s: 1.6 }], ['relic', 121, 14.8, { kind: 'lamp', s: 1, tilt: -1.8 }], ['relic', 126.6, 15.4, { kind: 'stones', s: 1.3 }], ['grass', 110.6, 12], ['lamppost', 112.6, 12, { h: 3.4, lit: false }], ['deadtree', 115.4, 12, { s: 1.6 }], ['rock', 117.6, 12, { s: 0.8 }], ['fence', 118.6, 12, { w: 2 }], ['sign', 120.3, 12, { text: 'OVERLOOK', w: 2.1 }], ['grass', 124, 12], ['bench', 126.4, 12], ['socket', 129, 12.02], ['way-lamp', 129, 12], ['grass', 130.6, 12],
+      ['socket', 107.5, 12, { flip: true }], ['main-stub', 107, 12.85, { site: 'ridge-step', flip: true }], ['buried-main', 107, 12.85, { x2: 116 }], ['relic', 113, 15.2, { kind: 'gear', s: 1.6 }], ['relic', 121, 14.8, { kind: 'lamp', s: 1, tilt: -1.8 }], ['relic', 126.6, 15.4, { kind: 'stones', s: 1.3 }], ['grass', 110.6, 12], ['lamppost', 112.6, 12, { h: 3.4, lit: false }], ['deadtree', 115.4, 12, { s: 1.6 }], ['rock', 117.6, 12, { s: 0.8 }], ['fence', 118.6, 12, { w: 2 }], ['sign', 120.3, 12, { text: 'OVERLOOK', w: 2.1 }], ['grass', 124, 12], ['bench', 127, 12], ['socket', 129, 12.02], ['way-lamp', 129, 12], ['grass', 130.6, 12],
     ],
   },
   wear: { coat: 'coat', slate: 'slate' },
@@ -65,7 +67,7 @@ const chapter = {
   // `next` can be looked at once the first bridge stands. It is somebody else's page: nothing on it can be changed.
   pages: { outpost: { label: 'outpost', chips: ['init', 'validate', 'plan', 'apply', 'state list', 'destroy'] }, next: { label: 'next', readonly: ['main.tf'], newFiles: false, hidden: true, locked: 'solved:gorge' } },
   slate: { needs: 'slate', missing: 'ch1.nib.no_slate' },
-  bind: { 'outpost-gorge': { entity: 'bridge', span: 12 }, 'way-lamp': { entity: 'lamp' }, 'ridge-step': { entity: 'bridge', span: 7 }, overlook: { entity: 'lamp', mount: 'great' } },
+  bind: { 'outpost-gorge': { entity: 'bridge', span: 12 }, 'way-lamp': { entity: 'lamp' }, 'ridge-step': { entity: 'bridge', span: 7 }, overlook: { entity: 'lamp', mount: 'great', target: { at: [127, 11.4], yes: '\u2713 reaches the bench', no: '\u2715 short of the bench' } } },
   toy: { kind: 'sail', needs: 'coat', gust: { on: 3, off: 0.9 } },
   entities: [{ id: 'front', type: 'door', x: 21.5, y: 20, w: 0.6, h: 3, open: c => !!c.flags.coat && !!c.flags.slate }],
 
@@ -78,7 +80,7 @@ const chapter = {
     mugs: { label: 'Look', once: [['say', 'ch1.nib.mugs']] },
     log: { label: 'Read', once: [['lore', 'lore.ch1.log'], ['bark', 'ch1.nib.log']] },
     calendar: { label: 'Look', once: [['bark', 'ch1.nib.calendar']] },
-    desk: { label: 'Take the slate', once: [['lore', 'scrollback'], ['say', 'ch1.companion.scrollback'], ['sfx', 'pickup'], ['flag', 'slate'], ['give', 'slate'], ready, eastWindow], again: [['page', 'outpost']] },
+    desk: { label: 'Take the slate', once: [['lore', 'scrollback'], ['say', 'ch1.companion.scrollback'], ['sfx', 'pickup'], ['flag', 'slate'], ['give', 'slate'], ['nib', { look: [14.2, 16.8] }], ['say', 'ch1.nib.window'], ['nib', { look: null }], ready], again: [['page', 'outpost']] },
     coat: { label: 'Take the coat', when: g => !has(g, 'coat'), once: [['sfx', 'cloth'], ['flag', 'coat'], ['give', 'coat'], ['say', 'ch1.companion.coat'], ['lore', 'lore.ch1.label'], ready] },
     label: { label: 'Read the label', when: () => false }, // read from the coat itself, while putting it on
     gust: { label: 'Look', once: [['bark', 'ch1.nib.gust'], ['keys', 'sail']] },
@@ -90,12 +92,13 @@ const chapter = {
     'tower-post': { label: 'Slate dock', once: [['bark', 'ch1.nib.rings']] },
     'ridge-post': { label: 'Slate dock', once: [['bark', 'ch1.nib.ridge']] },
     'overlook-post': { label: 'Slate dock', once: [['bark', 'ch1.nib.overlook']] },
-    lookout: { label: 'Sit', once: [['pose', 'sit'], ['frame', [74, -8, 60, 30], 3], ['say', 'ch1.nib.lookout'], ['pose', null]] },
+    lookout: { label: 'Sit', once: [['sit', 95.4, 1], ['frame', [74, -8, 60, 30], 3], ['say', 'ch1.nib.lookout'], ['pose', null]] },
   },
   triggers: [
     { id: 'trodden', rect: [7, 17, 3, 4], do: [['flag', 'trodden']] },
     { id: 'loft-in', rect: [61.5, 15, 5, 5], when: g => bridge(g)?.length > 12, do: [['bark', 'ch1.nib.loft_ok']] },
     { id: 'name', rect: [9, 17, 3, 4], do: [['say', 'ch1.companion.name']] },
+    { id: 'mug', rect: [16, 17, 5.4, 4], once: false, when: g => has(g, 'coat', 'slate') && !has(g, 'mug'), do: [['flag', 'mug'], (c, g) => g.director.speak('ch1.nib.mug', { keep: true })] },
     { id: 'door', rect: [19.4, 16, 2, 5], once: false, when: g => !has(g, 'coat', 'slate') && g.at.x > 18, do: [door] },
     { id: 'crate', rect: [23.6, 16, 2, 5], do: [['keys', 'jump']] },
     { id: 'gust', rect: [31, 15, 5, 6], do: [['keys', 'sail']] },
@@ -111,8 +114,8 @@ const chapter = {
     { id: 'gap', rect: [96, 9, 4, 4], do: [['frame', [93, 5, 20, 11], 1.8], ['bark', 'ch1.nib.gap']] },
     { id: 'gap-quest', rect: [94, 9, 6, 4], once: false, when: g => !g.done.has('ridge'), do: [['quest', 'Another gap, and its page is missing.']] },
     { id: 'over', rect: [107, 9, 4, 4], do: [['bark', 'ch1.nib.over'], ['quest', 'To the lamp on the overlook.']] },
-    { id: 'bare', rect: [117, 9, 4, 4], when: g => !big(g), do: [['nib', { look: [129, 7] }], ['frame', [114, 2, 18, 11], 2.4], ['say', 'ch1.nib.bare'], ['nib', { look: null }]] },
-    { id: 'bare-quest', rect: [117, 9, 12, 4], once: false, when: g => !big(g), do: [['quest', 'The big lamp is only a post.']] },
+    { id: 'bare', rect: [117, 9, 4, 4], when: g => !g.done.has('beacon'), do: [['nib', { look: [129, 7] }], ['frame', [114, 2, 18, 11], 2.4], ['say', 'ch1.nib.bare'], ['nib', { look: null }]] },
+    { id: 'bare-quest', rect: [117, 9, 12, 4], once: false, when: g => !g.done.has('beacon'), do: [['quest', 'The big lamp ought to reach its bench.']] },
   ],
   on: [
     { event: 'slate', once: true, do: [['bark', 'ch1.nib.page']] },
@@ -120,19 +123,21 @@ const chapter = {
     { event: 'command', once: true, when: g => said(g, /lock file|Missing required provider/), do: [['bark', 'ch1.nib.makers']] },
     { event: 'command', once: true, when: g => g.last.ws === 'next' && !g.last.ok, do: [['mood', 'worried'], ['bark', 'ch1.nib.next']] },
     // What is short decides the line: oil at the big lamp, timber at a bridge.
-    { event: 'command', once: true, when: g => short(g, 'oil'), do: [['bark', 'ch1.nib.beacon_fail']] },
+    { event: 'command', once: true, when: g => freed(g), do: [['bark', 'ch1.nib.freed']] },
+    { event: 'command', once: true, when: g => short(g, 'oil') && !freed(g), do: [['bark', 'ch1.nib.beacon_fail']] },
     { event: 'command', once: true, when: g => short(g, 'timber'), do: [['bark', 'ch1.nib.rack']] },
     { event: 'command', once: true, when: g => g.done.has('gorge') && !g.done.has('ridge') && g.at.x >= 93 && !g.last.cancelled && (!g.last.ok || !!g.last.steps?.length), do: [['bark', 'ch1.nib.ridge_fail']] },
     { event: 'command', once: true, when: g => ran(g, 'terraform plan') && !!g.last.plan?.summary.add, do: [['flag', 'planned'], ['say', 'ch1.companion.first_plan']] },
     { event: 'applied', once: true, when: g => bridge(g)?.length === 4, do: [['flag', 'planned'], ['say', 'ch1.companion.short']] },
     { event: 'applied', once: true, when: g => !!bridge(g) && bridge(g).length !== 4 && !spans(g.s.cloud, 'outpost-gorge', 12), do: [['flag', 'planned'], ['say', 'ch1.nib.short']] },
-    { event: 'applied', once: true, when: g => !!lamp(g) && !lit(g.s.cloud, 'way-lamp', 6), do: [['bark', 'ch1.nib.dim']] },
+    { event: 'applied', once: true, when: g => g.at.x >= 107 && !!big(g) && !lit(g.s.cloud, 'overlook', 5), do: [['bark', 'ch1.nib.beacon_dim']] },
+    { event: 'applied', once: true, when: g => !!lamp(g) && g.at.x < 84 && !lit(g.s.cloud, 'way-lamp', 6), do: [['bark', 'ch1.nib.dim']] },
   ],
   puzzles: {
     gorge: { zone: 'gorge', bypass: [52, 17, 3, 4], solved: [['flag', 'planned'], ['quest', null], ['mood', 'wonder'], ['say', 'ch1.nib.stands'], ['beat', 2.2], ['quest', 'Cross.']] },
     lamp: { zone: 'tower', bypass: [82, 9, 4, 3], solved: [['quest', null], ['mood', 'happy'], ['say', 'ch1.nib.moss'], ['beat', 2.2], ['quest', 'Climb.']] },
     ridge: { zone: 'ridge', bypass: [107, 9, 3, 4], solved: [['quest', null], ['mood', 'wonder'], ['say', 'ch1.nib.two'], ['beat', 2.2], ['quest', 'To the overlook.']] },
-    beacon: { zone: 'overlook', solved: [['quest', null], ['mood', 'wonder'], ['sfx', 'lamp'], ['shake', 0.12], ['say', 'ch1.nib.one'], ['beat', 3], ['quest', 'Sit down a minute.']] },
+    beacon: { zone: 'overlook', here: [115.5, 9, 14, 4], solved: [['quest', null], ['mood', 'wonder'], ['frame', [117, 1, 15, 12], 1.6], ['sfx', 'lamp'], ['shake', 0.12], ['say', 'ch1.nib.one'], ['beat', 3], ['quest', 'Sit down a minute.']] },
     loft: { zone: 'loft', bypass: [61.5, 15, 5, 5], room: 'loft', solved: [['sfx', 'secret']] },
   },
   hints: [
@@ -148,16 +153,16 @@ const chapter = {
     { id: 'climb', when: g => g.at.x < 84 && !g.done.has('ridge'), tiers: ["Up, ledge to ledge. I'll go first and look worried."] },
     { id: 'walk', when: g => !g.done.has('ridge') && g.at.x < 93, tiers: ['Along the ridge. The lamp at the far end is the big one.'] },
     { id: 'ridge', when: g => !g.done.has('ridge'), concept: 'resources', tiers: ['Two sockets, clean as spoons, and the page that filled them gone.', 'One block, one bridge. So: two bridges...', "Write a second block under the first. A new name, and the site that's painted on the sign."] },
-    { id: 'oil', when: g => g.at.x >= 107 && !big(g) && said(g, /NotEnoughInStore/), concept: 'plan', mark: 'brightness', tiers: ['Ten measures of oil. The tower is drinking most of it.', 'What one lamp gives up, another can have.', 'Turn the tower down on the page and apply. Then ask for the big one.'] },
-    { id: 'beacon', when: g => g.at.x >= 107 && !big(g), concept: 'resources', tiers: ['A post, a bracket, and nothing in it.', "You've lit one before. This one is only bigger.", "A lamp block of its own: a new name, the site that's painted on the sign, and whatever oil is left."] },
+    { id: 'oil', when: g => g.at.x >= 107 && !g.done.has('beacon') && (said(g, /NotEnoughInStore/) || !!big(g)), concept: 'plan', mark: 'brightness', tiers: ['Ten measures of oil. The tower is drinking most of it.', 'What one lamp gives up, another can have.', "Nobody's climbing the tower tonight. Turn it down on the page, turn this one up, until the ring touches the bench."] },
+    { id: 'beacon', when: g => g.at.x >= 107 && !g.done.has('beacon'), concept: 'resources', tiers: ['A post, a bracket, and nothing in it.', "You've lit one before. This one is only bigger.", "A lamp block of its own: a new name, the site that's painted on the sign, and light enough to reach the bench."] },
     { id: 'end', when: g => g.at.x >= 84, tiers: ["The bench by the big lamp. That's where we'll see the others from."] },
   ],
   finale: [
-    ['quest', null], ['pose', 'sit'], ['nib', { to: [124.2, 9.2], look: [129, 7], mood: 'wonder' }], ['wait', 0.8], ['frame', [102, -3, 32, 18], 3], ['nib', { look: [90, 2] }], ['sfx', 'bell'], ['frame', [84, -10, 50, 27], 4.4],
+    ['quest', null], ['sit', 127, 1], ['nib', { to: [124.6, 9.2], look: [129, 7], mood: 'wonder' }], ['wait', 0.8], ['frame', [102, -3, 32, 18], 3], ['nib', { look: [90, 2] }], ['sfx', 'bell'], ['frame', [84, -10, 50, 27], 4.4],
     ['mood', 'sad'], ['say', 'ch1.companion.end'], ['cinematic', 'lone-lamp'], ['end', 'ch02'],
   ],
   restart: [['quest', 'See what is outside.']],
-  ends: g => !!big(g),
+  ends: g => g.done.has('beacon'),
   forget: ['warm', 'planned'],
 
   items: {
@@ -184,27 +189,30 @@ const chapter = {
     'ch1.companion.short': [nib("A very fine third of a bridge. The page won't mind being told.", 'calm')],
     'ch1.companion.bridge': [nib("Eleven years I've looked at that gap.", 'wonder'), nib("I'm fine. It's condensation.", 'sad')],
     'ch1.companion.end': [nib('They used to answer.', 'sad'), nib("Let's go and ask them why not.", 'calm')],
-    'ch1.nib.mugs': [nib('Two mugs. One of them has grown a coat.', 'wonder'), nib("The other one's never been used.", 'worried')],
+    'ch1.nib.mugs': [nib('Two mugs. One of them has grown a coat.', 'wonder'), nib("The other one's never been used. It's very clean, mind.", 'worried')],
     'ch1.nib.log': [nib("That's the last page. She never left a page half full. Look at it.", 'sad')],
-    'ch1.nib.window': [nib("Careful with it. It's used to that window. It's faced east for years.", 'worried')],
+    'ch1.nib.window': [nib("Careful with it. It's used to that window. Faced east every night for years.", 'worried')],
     'ch1.nib.loft_ok': [nib('You built it too long on purpose.', 'wonder'), nib("I'd like you to know I noticed, and I approve.", 'happy')],
     'ch1.nib.ridge_fail': [nib("Close. It's a fussy reader. So was she, about everything but signs.", 'calm')],
     'ch1.nib.beacon_fail': [nib("Ten measures of oil, all told. The way-tower's had most of it.", 'worried')],
+    'ch1.nib.mug': [nib("I kept that second mug clean. Eleven years. In case.", 'sad')],
+    'ch1.nib.freed': [nib("The tower's let go of its oil *now*. A moment too late. Ask again.", 'happy')],
+    'ch1.nib.beacon_dim': [nib('Lit! And the bench is still in the dark. It used to reach the bench.', 'worried')],
     'ch1.nib.calendar': [nib("Stopped at sixty-one. I'd have turned the page. No thumbs.", 'calm')],
     'ch1.nib.no_slate': [nib("Nothing to write on yet. There's a slate on the dock.", 'calm')],
     'ch1.nib.door_coat': [nib('Not dressed like that. There\'s a coat.', 'calm')],
     'ch1.nib.door_slate': [nib("Bring the slate. You'll want something to read.", 'calm')],
     'ch1.nib.gust': [nib('Warm air, up out of the old workings. It lifts anything with enough coat.', 'calm')],
     'ch1.nib.scope': [nib("I'll do it again tomorrow. Somebody should.", 'calm')],
-    'ch1.nib.edge': [nib("Clean as spoons. I've seen storms. Storms don't wipe up.", 'worried')],
+    'ch1.nib.edge': [nib('The water main stops here too. Cut square. I never met a storm with a ruler.', 'worried')],
     'ch1.nib.short': [nib("Nearer. The far side hasn't moved to help, I notice.", 'calm')],
     'ch1.nib.stands': [nib('Oh. Oh, look at it. It goes *all the way*.', 'wonder')],
     'ch1.nib.moss': [nib('There. The moss remembers what light is for.', 'happy')],
     'ch1.nib.two': [nib("Two bridges. That's a *road*, that is.", 'wonder')],
     'ch1.nib.far': [nib('What? Where?', 'alert'), nib("...No. That's weather. Weather does that.", 'worried')],
-    'ch1.nib.bare': [nib('The big one. You could see it from every door in the Reach.', 'sad'), nib("Somebody's had the lamp off it. Left the post nice and tidy.", 'worried')],
-    'ch1.nib.overlook': [nib('She painted that sign as well. You can see where she got bored.', 'calm')],
-    'ch1.nib.one': [nib('One.', 'wonder'), nib("...I've not had a one before.", 'wonder')],
+    'ch1.nib.bare': [nib('The big one. You could see it from every door in the Reach.', 'sad'), nib('No lamp. Not broken. Just... no lamp.', 'worried')],
+    'ch1.nib.overlook': [nib('Same brush. You can see where she got bored.', 'calm')],
+    'ch1.nib.one': [nib('One.', 'wonder'), nib("...I'd forgotten what comes after none.", 'wonder')],
     'ch1.nib.store': [nib("Twenty lengths. That's all the timber there is.", 'calm')],
     'ch1.nib.page': [nib("There it is. In writing, it's a perfectly good bridge.", 'calm')],
     'ch1.nib.makers': [nib("It's forgotten who builds bridges. *Providers*, the page calls them.", 'calm'), nib('I say makers. It does say what would remind it.', 'calm')],
@@ -215,7 +223,7 @@ const chapter = {
     'ch1.nib.dark': [nib('Way-tower. The moss used to hold, when there was light to hold it.', 'worried')],
     'ch1.nib.rings': [nib('Three, six, nine. Somebody measured how far the light got.', 'calm')],
     'ch1.nib.dim': [nib("Cosy. It doesn't reach the top, mind.", 'calm')],
-    'ch1.nib.ridge': [nib('RIDGE-STEP. She painted that sign. Look at the state of the S.', 'calm')],
+    'ch1.nib.ridge': [nib('RIDGE-STEP. The Caretaker painted that. The last one, I mean. Look at the state of the S.', 'calm')],
     'ch1.nib.lookout': [nib("Somebody used to sit up here. It's a bench for two.", 'sad')],
     'ch1.nib.gap': [nib("Same trouble, smaller. There was a page for this one. Somebody's had it.", 'worried')],
     'ch1.nib.over': [nib('You wrote that one yourself. From nothing. I watched.', 'wonder')],
@@ -223,8 +231,6 @@ const chapter = {
   },
   report: { tally: s => `Bridges: ${s.bridges}. Lamps: ${s.lamps}. Answers: 0.`, concepts: ['iac', 'init', 'plan', 'apply', 'resources', 'validate', 'destroy'], next: "The road goes down into the Provider's Forest." },
 }
-/** The slate has faced one window for eleven years; Nib gives it away with a look. */
-function eastWindow(c, g) { g.director.speak('ch1.nib.window', { keep: true }); g.world.lookAt = g.director.point([14.2, 16.8]); g.world.lookFor = 2.4 }
 /** Once both are taken there is somewhere to go. */
 function ready(c, g) { if (c.flags.slate && c.flags.coat) g.director.setQuest('See what is outside.'); if (!c.flags.told && c.flags.slate) { c.flags.told = true; g.ui.toast('The slate', 'slate', g.touchOn ? 'The button with the page on it' : `${g.input.label('slate')} opens it anywhere`) } }
 function door(c, g) { if (g.time - (c.flags.knocked ?? -99) < 9) return; c.flags.knocked = g.time; g.director.speak(c.flags.coat ? 'ch1.nib.door_slate' : 'ch1.nib.door_coat'); g.world.lookAt = g.director.point(c.flags.coat ? 'desk' : 'coat'); g.world.lookFor = 2.5 }

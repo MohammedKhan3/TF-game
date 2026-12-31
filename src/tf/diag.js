@@ -27,15 +27,10 @@ export function collect(diags, fn, fallback = undefined) {
 
 export const at = r => `${r.file}:${r.start.line},${r.start.col}-${r.end.line === r.start.line ? '' : `${r.end.line},`}${r.end.col}`
 
-/**
- * Word wrap like Terraform: lines that start with a space are left alone. Paragraphs that were already
- * wrapped by hand (several lines of up to 80 columns) stay as they are when `keep` is set.
- */
-export function wordWrap(text, width, keep = false) {
-  const lines = text.split('\n')
-  return lines.map((line, i) => {
+/** Word wrap like Terraform: each line on its own; lines that start with a space are left alone. */
+export function wordWrap(text, width) {
+  return text.split('\n').map(line => {
     if (line.startsWith(' ') || line.length <= width) return line
-    if (keep && line.length <= 80 && (lines[i - 1] || lines[i + 1])) return line
     const out = []
     let cur = ''
     for (const word of line.split(' ')) {
@@ -105,7 +100,7 @@ export function consolidate(diags) {
   const first = new Map()
   const out = []
   for (const d of diags) {
-    if (d.severity !== 'warning' || !d.range || d.summary === 'Check block assertion failed') { out.push(d); continue }
+    if (d.severity !== 'warning' || !d.range || /^Check block assertion/.test(d.summary)) { out.push(d); continue }
     if (first.has(d.summary)) { first.get(d.summary).similar++; continue }
     const g = { ...d, similar: 0 }
     first.set(d.summary, g)
@@ -130,7 +125,7 @@ export function renderDiag(d, { boxed = true, width = 77 } = {}) {
     }
     body.push({ text: '' })
   }
-  if (d.detail) for (const text of wordWrap(d.detail, boxed ? width - 2 : width, boxed).split('\n')) body.push({ text })
+  if (d.detail) for (const text of wordWrap(d.detail, boxed ? width - 2 : width).split('\n')) body.push({ text })
   while (body.length && body.at(-1).text === '') body.pop()
   if (boxed && !d.detail && d.file === undefined) body.push({ text: '' }, { text: '' })
   const lines = body.map(l => ({ text: l.text, cls: l.cls ?? 'plain' }))
@@ -143,17 +138,17 @@ export function renderDiag(d, { boxed = true, width = 77 } = {}) {
 }
 
 /** Levenshtein based "Did you mean" helper, same threshold as Terraform (distance < 3). */
-export function suggest(given, options) {
+export function suggest(given, options, preferred = []) {
   let best = ''
   let bestD = 3
-  for (const o of [...options].sort()) {
+  for (const o of [...[...preferred].sort(), ...[...options].sort()]) {
     const d = distance(given, o)
     if (d < bestD) { best = o; bestD = d }
   }
   return best
 }
-export const didYouMean = (given, options) => {
-  const s = suggest(given, options)
+export const didYouMean = (given, options, preferred) => {
+  const s = suggest(given, options, preferred)
   return s ? ` Did you mean "${s}"?` : ''
 }
 function distance(a, b) {

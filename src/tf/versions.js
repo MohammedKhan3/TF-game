@@ -28,4 +28,15 @@ export function satisfies(version, constraints) {
     return { '=': c === 0, '!=': c !== 0, '>': c > 0, '<': c < 0, '>=': c >= 0, '<=': c <= 0 }[op]
   })
 }
-export const formatConstraint = text => parseConstraint(text).map(c => (c.op === '=' ? c.v : `${c.op} ${c.v}`)).join(', ')
+const PRIORITY = ['>', '>=', '=', '~>3', '~>', '<=', '<', '!=']
+/** Constraints as the CLI writes them: sorted by version, without repetitions, with the missing parts filled in. */
+export function formatConstraints(texts) {
+  const list = texts.flatMap(t => parseConstraint(String(t))).map(({ op, v }) => {
+    const n = v.split('-')[0].split('.').length
+    const full = v.split('-')[0].split('.').concat('0', '0').slice(0, 3).join('.') + (v.includes('-') ? v.slice(v.indexOf('-')) : '')
+    const text = op === '~>' && n < 3 ? full.split('.').slice(0, 2).join('.') : full
+    return { v: full, rank: PRIORITY.indexOf(op === '~>' && n === 3 ? '~>3' : op), text: op === '=' ? text : `${op} ${text}` }
+  })
+  list.sort((a, b) => compareVersions(a.v, b.v) || a.rank - b.rank)
+  return list.map(c => c.text).filter((t, i, all) => t !== all[i - 1]).join(', ')
+}

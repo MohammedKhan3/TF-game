@@ -4,7 +4,20 @@ import { evalExpr, traversals, valueNotes } from './eval.js'
 import { findProviderBlock, missing, providerSource, unsupportedBlock } from './config.js'
 import { checkRef, parseRef, resKey } from './refs.js'
 import { convert, ConvError, deepSens, fromJS, kind, listT, mark, nul, num, object, str, toJS, tuple, typeName, unknown } from './types.js'
+import { wholeObject } from './provider.js'
 import { keyText } from './store.js'
+
+const NOWHERE = { file: '', start: { line: 0, col: 0, off: 0 }, end: { line: 0, col: 0, off: 0 } }
+/** `var` without a name is followed by a second error in the CLI: about an object with an empty name, at no position. */
+const nameless = (t, mod) => (['var', 'local', 'each', 'count', 'path', 'terraform'].includes(t.root) && t.steps[0]?.name === undefined
+  ? checkRef({ root: t.root, steps: [{ name: '' }], range: NOWHERE }, mod, { each: true, count: true }) : null)
+
+/** Evaluates an expression after reporting all of its wrong references together. */
+function evalChecked(e, scope) {
+  const bad = scope.check?.(e) ?? []
+  if (bad.length) throw new TfError(bad)
+  return evalExpr(e, scope)
+}
 
 /** A failure that was already reported: carries no diagnostics. */
 export const silent = () => new TfError([])
@@ -18,8 +31,8 @@ export class Evaluator {
    * resourceValue(mi, res, ref) returns the value of a whole resource (object, tuple or object of instances).
    * validate = true: root variables, counts and computed values are unknown and every block has one placeholder instance.
    */
-  constructor({ root, registry, vars = new Map(), validate = false, resourceValue = null }) {
-    Object.assign(this, { root, registry, vars, validate, hook: resourceValue })
+  constructor({ root, registry, vars = new Map(), validate = false, resourceValue = null, badVars = new Set() }) {
+    Object.assign(this, { root, registry, vars, badVars, validate, hook: resourceValue })
     this.rootInst = this.instance(root, '', null, {})
   }
   instance(mod, path, parent, rep) {
@@ -42,12 +55,17 @@ export class Evaluator {
   }
 
   // --- scopes
-  scope(mi, rep = {}, self = null) { return { resolve: t => this.resolve(mi, rep, self, t), quiet: this.validate } }
-  eval(expr, mi, rep, self) { return evalExpr(expr, this.scope(mi, rep, self)) }
+  scope(mi, rep = {}, self = null) { return { resolve: t => this.resolve(mi, rep, self, t), quiet: this.validate, check: e => traversals(e).flatMap(t => this.badRef(mi, rep, self, t)) } }
+  eval(expr, mi, rep, self) { return evalChecked(expr, this.scope(mi, rep, self)) }
+  /** What is wrong with a reference, without evaluating it. */
+  badRef(mi, rep, self, t) {
+    const bad = checkRef(t, mi.mod, { each: rep.each, count: rep.count, self }, r => this.defOf(r)?.attrs)
+    return bad ? [bad, nameless(t, mi.mod)].filter(Boolean) : []
+  }
 
   resolve(mi, rep, self, t) {
-    const bad = checkRef(t, mi.mod, { each: rep.each, count: rep.count, self }, r => this.defOf(r)?.attrs)
-    if (bad) throw new TfError(bad)
+    const bad = this.badRef(mi, rep, self, t)
+    if (bad.length) throw new TfError(bad)
     const r = parseRef(t)
     const val = () => {
       switch (r.kind) {
@@ -69,6 +87,7 @@ export class Evaluator {
   variable(mi, name) {
     return memo(mi.vars, name, () => {
       const v = mi.mod.variables.get(name)
+      if (!mi.parent && this.badVars.has(name)) throw silent()
       if (!mi.parent) return this.validate ? mark(unknown(v.type), v.sensitive) : this.vars.get(name) ?? nul(v.type)
       const arg = mi.mod.call.args.get(name)
       let val = v.default ?? nul(v.type)
@@ -141,7 +160,7 @@ export class Evaluator {
   }
   countOf(mi, e) {
     const scope = this.scope(mi)
-    const raw = evalExpr(e, scope)
+    const raw = evalChecked(e, scope)
     const no = d => fail('Invalid count argument', d, e.range, { values: valueNotes(e, scope) })
     if (raw.s) no('Sensitive values, or values derived from sensitive values, cannot be used as count arguments. If used, the sensitive value could be exposed as a count index.')
     if (raw.v === null) no('The given "count" argument value is null. An integer is required.')
@@ -157,7 +176,7 @@ export class Evaluator {
   }
   forEachOf(mi, e) {
     const scope = this.scope(mi)
-    const v = evalExpr(e, scope)
+    const v = evalChecked(e, scope)
     const no = (d, s = 'Invalid for_each argument') => fail(s, d, e.range, { values: valueNotes(e, scope) })
     if (deepSens(v) && (v.s || v.t.k === 'set')) no('Sensitive values, or values derived from sensitive values, cannot be used as for_each arguments. If used, the sensitive value could be exposed as a resource instance key.')
     if (v.v === null) no('The given "for_each" argument value is unsuitable: the given "for_each" argument value is null. A map, or set of strings is allowed.')
@@ -193,27 +212,23 @@ export class Evaluator {
       const def = this.defOf(res)
       if (!def) return unknown()
       mi.busy.add(res.key)
-      return this.objectFor(def, this.config(mi, res, {}, []))
+      try { this.config(mi, res, {}, []) } finally { mi.busy.delete(res.key) } // reports what is wrong with the arguments
+      // As in the CLI, no value of a resource is known while the configuration is only checked.
+      return wholeObject(def, Object.entries(def.attrs).map(([n, a]) => [n, mark(unknown(a.type), !!a.sensitive)]))
     })
-  }
-  /** Object value with unset computed attributes unknown. */
-  objectFor(def, conf) {
-    const v = object(Object.entries(def.attrs).map(([n, a]) => {
-      const c = conf.get(n)
-      return [n, c && !(c.v === null && a.computed) ? c : a.computed ? unknown(a.type) : c ?? nul(a.type)]
-    }))
-    v.resource = true
-    v.hidden = def.hidden
-    return v
   }
   /** Evaluates the arguments of one instance against the schema. Returns Map name -> Val (null when unset). Throws all errors together. */
   config(mi, res, rep, diags = []) {
-    const out = this.args(res.args, this.defOf(res).attrs, res.block, res.blocks, this.scope(mi, rep), diags)
+    const out = this.args(res.args, this.defOf(res).attrs, res.block, res.blocks, this.scope(mi, rep), diags, this.validate ? res.addr : mi.prefix + res.key + keyText(rep.count ? rep.count.v : rep.each?.key.v))
     if (diags.length || diags.blocked) throw new TfError(diags)
     return out
   }
-  args(args, attrs, block, blocks, scope, diags) {
+  /** address: named by the errors of the provider itself (not by those about the form of the block). */
+  args(args, attrs, block, blocks, scope, diags, address) {
     const out = new Map()
+    // Wrong references are reported alone: nothing else in the block is looked at.
+    const bad = scope.check?.([...args].filter(([n]) => attrs[n]).map(([, a]) => a.expr)) ?? []
+    if (bad.length) { diags.push(...bad); return out }
     for (const [n, a] of args) {
       if (attrs[n]) continue
       diags.push(err('Unsupported argument', `An argument named "${n}" is not expected here.${didYouMean(n, Object.keys(attrs))}`, a.nameRange))
@@ -229,7 +244,7 @@ export class Evaluator {
       const n0 = diags.length
       const done = collect(diags, () => {
         if (def.readOnly) fail(`"${n}" attribute is read-only`)
-        if (def.computed && !def.optional) fail('Value for unconfigurable attribute', `Can't configure a value for "${n}": its value will be decided automatically based on the result of applying this configuration.`, a.nameRange)
+        if (def.computed && !def.optional) fail('Value for unconfigurable attribute', `Can't configure a value for "${n}": its value will be decided automatically based on the result of applying this configuration.`, a.expr.range, { address })
         const raw = evalExpr(a.expr, scope)
         let v
         try { v = convert(raw, def.type) } catch (e) {
@@ -240,7 +255,7 @@ export class Evaluator {
         if (v.v === null && def.default !== undefined) v = fromJS(def.default, def.type)
         if (def.validate && v.known && v.v !== null) {
           const msg = def.validate(toJS(v))
-          if (msg) fail('Invalid Attribute Value', `Attribute ${n}: ${msg}`, a.expr.range, { values: valueNotes(a.expr, scope) })
+          if (msg) fail('Invalid Attribute Value', `Attribute ${n}: ${msg}`, a.expr.range, { address })
         }
         out.set(n, def.sensitive ? mark(v) : v)
         return true
@@ -259,20 +274,21 @@ export class Evaluator {
     while (owner.mod !== found.mod) owner = owner.parent
     return memo(owner.providers, found.p, () => {
       const diags = []
-      const m = this.args(found.p.attrs, schema, found.p.block, found.p.block.body.blocks, this.scope(owner), diags)
+      const m = this.args(found.p.attrs, schema, found.p.block, found.p.block.body.blocks, this.scope(owner), diags, `${owner.prefix}provider["${src}"]${found.p.alias ? `.${found.p.alias}` : ''}`)
       if (diags.length || diags.blocked) throw new TfError(diags)
       return Object.fromEntries([...m].map(([k, v]) => [k, toJS(v)]))
     })
   }
 
   /** Evaluates precondition/postcondition blocks. Returns diagnostics. */
-  conditions(kindName, blocks, mi, rep, self) {
+  conditions(kindName, blocks, mi, rep, self, warnUnknown = false) {
     const diags = []
     for (const b of blocks) {
       collect(diags, () => {
         const scope = this.scope(mi, rep, self)
         const e = b.body.attrs.get('condition').expr
-        const v = evalExpr(e, scope)
+        const v = evalChecked(e, scope)
+        if (!v.known && warnUnknown) diags.push(err('Check block assertion known after apply', 'The condition could not be evaluated at this time, a result will be known when this plan is applied.', e.range, { values: valueNotes(e, { ...scope, quiet: true }) }))
         if (!v.known || v.v === true) return
         const msg = evalExpr(b.body.attrs.get('error_message').expr, scope)
         diags.push(err(kindName, msg.known ? String(msg.v) : 'The error message is not yet known.', e.range, { values: valueNotes(e, scope) }))
@@ -292,6 +308,15 @@ const where = b => `${b.hdrRange.file}:${b.hdrRange.start.line},${b.hdrRange.sta
 /** Everything `terraform validate` checks beyond structure. Returns diagnostics. */
 export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
   const diags = []
+  // Found while the graph is built, before anything is looked at in detail.
+  for (const m of root.walk()) {
+    for (const r of m.resources.values()) {
+      if (!r.provider.alias || findProviderBlock(m, r.provider.name, r.provider.alias)) continue
+      const at = `${m.prefix}provider["${providerSource(m, r.provider.name)}"].${r.provider.alias}`
+      diags.push(err('Provider configuration not present', `To work with ${r.addr} its original provider configuration at ${at} is required, but it has been removed. This occurs when a provider configuration is removed while objects created by that provider still exist in the state. Re-add the provider configuration to destroy ${r.addr}, after which you can remove the provider configuration again.`))
+    }
+  }
+  if (diags.length) return diags
   for (const m of root.walk()) {
     for (const r of m.resources.values()) {
       const src = providerSource(m, r.provider.name)
@@ -302,7 +327,6 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
         diags.push(err(`Invalid ${word}`, `The provider ${src.replace('registry.terraform.io/', '')} does not support ${word === 'data source' ? word : 'resource type'} "${r.type}".${otherKind(r, p) || didYouMean(r.type, Object.keys(table))}`, r.block.labelRanges[0]))
         r.badType = true
       }
-      if (r.provider.alias && !findProviderBlock(m, r.provider.name, r.provider.alias)) diags.push(err('Provider configuration not present', `${r.addr} refers to provider configuration "${r.provider.name}.${r.provider.alias}", but there is no provider "${r.provider.name}" block with alias = "${r.provider.alias}" in ${m.addr || 'the root module'}.`, r.providerRange))
       for (const i of r.lifecycle.ignore === 'all' ? [] : r.lifecycle.ignore) {
         if (p && table?.[r.type] && !(i.name in table[r.type].attrs)) diags.push(err('Unsupported attribute', `This object has no argument, nested block, or exported attribute named "${i.name}".${didYouMean(i.name, Object.keys(table[r.type].attrs))}`, i.range))
       }
@@ -331,7 +355,7 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
     for (const n of m.locals.keys()) run(() => ev.resolve(mi, {}, null, { k: 'trav', root: 'local', steps: [{ name: n }] }))
     for (const p of m.providers) {
       const schema = registry.get(providerSource(m, p.name))
-      if (schema && !schema.builtin) run(() => { const d = []; ev.args(p.attrs, schema.configSchema, p.block, p.block.body.blocks, ev.scope(mi), d); if (d.length) throw new TfError(d) })
+      if (schema && !schema.builtin) run(() => { const d = []; ev.args(p.attrs, schema.configSchema, p.block, p.block.body.blocks, ev.scope(mi), d, `${m.prefix}provider["${schema.source}"]${p.alias ? `.${p.alias}` : ''}`); if (d.length) throw new TfError(d) })
     }
     for (const r of m.resources.values()) {
       if (r.badType || !ev.defOf(r)) continue

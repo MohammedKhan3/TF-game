@@ -264,6 +264,7 @@ terraform {
   }
 }
 
+# The new one. Four to start with, to see how it sits. I.M.
 resource "reach_bridge" "gorge" {
   site   = "outpost-gorge"
   length = 4
@@ -312,7 +313,7 @@ Fragments: `lamp`. Tested ways:
 | Glade | 78 | Sorrel, bench, deaf masts, limp spores. |
 | Under-canopy | 74 to 66 | Three spores on the root mast's tone. |
 | Canopy deck | 57 | Needs a 9-tile fling. |
-| Nests | 54, 51 | Two swaying platforms, on the beat. |
+| Nests | 54, 51 | Two swaying platforms, same period, opposed: they meet every 6 s. |
 | Bough | 48 | 13 tiles of fog between two decks. |
 | Crown | 39 to 30 | Ladder, last fling, relay dish. |
 
@@ -401,7 +402,7 @@ Spore speed is `bounceSpeed(tiles, GRAVITY)`; tones: low 4, mid 6, high 9 tiles.
 | nest | look | 36, 48 |  | nest lined with signal wire |
 | crown-post | post | 16, 30 |  | the relay dish, a compass rose of 360 notches, two beacon plates: north-ridge, east-fog |
 | relay-note | gift | 21, 30 | `fragment.relay` | relay block; the beacon block is on the plate beside it |
-| end | end | 15, 30 | `ch2.sorrel.end` | opens when the far point blinks back |
+| end | end | 22, 30 | `ch2.sorrel.end` | beside Sorrel; opens when the far point blinks back |
 
 **Starting pages**
 

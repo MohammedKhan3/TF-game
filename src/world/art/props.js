@@ -99,7 +99,9 @@ defineProp('lantern', (g, p, th, t) => { // hanging from (x, y)
   lampHead(g, 0, len + 9, th, p.lit !== false, 0.9)
   g.restore()
 }, { live: true, light: (p, th) => (p.lit === false ? null : { x: p.x, y: p.y + (p.len ?? 26) + 9, r: p.r ?? 170, color: p.color ?? th.light, power: 0.85, flicker: 0.08 }) })
-defineProp('lamppost', (g, p, th) => { post(g, p.x, p.y, p.h ?? 92, th); lampHead(g, p.x + 14, p.y - (p.h ?? 92) + 13, th, p.lit === true, 1) }, { live: true, h: 130, light: (p, th) => (p.lit ? { x: p.x + 14, y: p.y - (p.h ?? 92) + 13, r: 210, color: th.light, power: 0.9, flicker: 0.06 } : null) })
+defineProp('lamppost', (g, p, th) => { post(g, p.x, p.y, p.h ?? 92, th); if (p.lit === true || p.lantern) lampHead(g, p.x + 14, p.y - (p.h ?? 92) + 13, th, p.lit === true, 1); else bareHook(g, p.x + 14, p.y - (p.h ?? 92), th) }, { live: true, h: 130, light: (p, th) => (p.lit ? { x: p.x + 14, y: p.y - (p.h ?? 92) + 13, r: 210, color: th.light, power: 0.9, flicker: 0.06 } : null) })
+/** Every lamp on record was taken in the Quiet: the bracket is there, clean and empty. `lantern: true` keeps a dark one where nobody had written it down. */
+function bareHook(g, x, y, th) { g.strokeStyle = shade(th.metal, 0.25); g.lineWidth = 1.6; line(g, x, y, x, y + 5); g.beginPath(); g.arc(x, y + 8, 3, -1.4, 2.6); g.stroke(); g.fillStyle = alpha(th.pale, 0.8); dot(g, x, y + 0.5, 1.4) }
 export function post(g, x, y, h, th) {
   g.fillStyle = metalFill(g, x - 3, 6, th.metal); poly(g, [[x - 3.4, y], [x - 2, y - h], [x + 2, y - h], [x + 3.4, y]]); g.fill()
   box(g, x - 7, y - 7, 14, 7, th.metal, 1); box(g, x - 5, y - 11, 10, 4, th.metal, 1)

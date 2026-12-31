@@ -90,5 +90,17 @@ export default {
         { name: 'only two of three raised', files: { 'main.tf': three(8, 6, 5, output('8')) }, run: [APPLY], expect: /changed/ },
       ],
     },
+    {
+      // Thole's own room, above the middle basin: only an extravagant centre reaches it.
+      id: 'dome', optional: true, ws: 'vault', goal: s => level(s, 'centre') >= 13,
+      solutions: [
+        { name: 'the middle basin by itself', files: { 'main.tf': three(8, 11, 9) }, run: [APPLY] },
+        { name: 'one odd figure among the worked-out ones', files: { 'main.tf': line(8).replace('local.surface - 2', 'local.surface + 3') }, run: [APPLY] },
+      ],
+      mistakes: [
+        { name: 'more than the basin holds', files: { 'main.tf': three(8, 13, 9) }, run: [APPLY], expect: /range \(0 - 12\)/ },
+        { name: 'not quite under the ledge', files: { 'main.tf': three(8, 9, 9) }, run: [APPLY], expect: /changed/ },
+      ],
+    },
   ],
 }

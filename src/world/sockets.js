@@ -243,10 +243,13 @@ export class Socket {
       if (A && B && JSON.stringify(a) !== JSON.stringify(o)) rows.push(`${n} ${short(o)} \u2192 ${short(a)}`)
       else if (A && !B && a !== null) rows.push(`${n} = ${short(a)}`)
     }
-    const text = [`${GLYPH[G.kind]} ${G.address ?? this.type}`, ...rows.slice(0, 2)]
+    // Where many ghosts stand close together a level may ask for the key alone, under the lamp itself (`brief: true`) or to its left or right (-1, 1).
+    const brief = this.def.brief && b?.geo.ring && G.address?.match(/\[.+\]$/)?.[0]
+    const text = brief ? [`${GLYPH[G.kind]} ${brief}`] : [`${GLYPH[G.kind]} ${G.address ?? this.type}`, ...rows.slice(0, 2)]
     const s = 1 / Math.min(1, zoom)
     const ring = b?.geo.ring
-    const beside = ring && this.def.mount !== 'great'
+    const side = Math.sign(+this.def.brief || 0) * (this.def.brief !== true)
+    const beside = ring && !brief && this.def.mount !== 'great'
     g.save()
     g.globalAlpha *= k
     g.font = '600 11px ui-monospace, Menlo, Consolas, monospace'
@@ -257,15 +260,18 @@ export class Socket {
     const m = g.getTransform()
     const [lo, hi] = [(8 - m.e) / m.a + w / 2 * s, (g.canvas.width - 8 - m.e) / m.a - w / 2 * s]
     const off = beside ? ring.r + (w / 2 + 12) * s : 0
-    const want = beside ? (ring.x + off > hi && ring.x - off > lo ? ring.x - off : ring.x + off) : at.x
-    g.translate(Math.max(lo, Math.min(hi, want)), beside ? ring.y + h / 2 * s : at.y)
+    const want = beside ? (ring.x + off > hi && ring.x - off > lo ? ring.x - off : ring.x + off) : brief ? ring.x + side * (w / 2 + 16) * s : at.x
+    // Nor over the top edge, or over the quest in the top left corner.
+    const X = Math.max(lo, Math.min(hi, want))
+    const roof = (h + (X * m.a + m.e < g.canvas.width * 0.45 ? 50 : 8)) * s
+    g.translate(X, Math.max(beside ? ring.y + h / 2 * s : brief ? ring.y + (side ? -7 : h + 14) * s : at.y, roof - m.f / m.d))
     g.scale(s, s)
     g.fillStyle = 'rgba(5,12,18,.82)'; rr(g, -w / 2, -h, w, h, 3); g.fill()
     g.strokeStyle = alpha(c, 0.8); g.lineWidth = 1; g.stroke()
     g.fillStyle = c; g.fillRect(-w / 2, -h, 3, h)
     g.textAlign = 'left'
     text.forEach((x, i) => { g.fillStyle = i ? '#dfeaf0' : c; g.fillText(x, -w / 2 + 10, -h + 16 + i * 15) })
-    if (!beside) { g.strokeStyle = alpha(c, 0.55); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 12); g.stroke() }
+    if (!beside && !brief) { g.strokeStyle = alpha(c, 0.55); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 12); g.stroke() }
     g.restore()
     // A ruler, one mark per tile, where length matters.
     const tk = b?.geo.ticks

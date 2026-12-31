@@ -3,6 +3,7 @@
 // (.tf-bin/terraform or $TF_BIN) and compares text and exit codes after tools/normalize.mjs.
 //
 //   node tools/differential.mjs [filter] [--show] [--fresh] [--save]
+// Scenarios named chapter-* are made from the puzzles (tools/differential-chapters.mjs) and are never saved.
 //     --show    print a line diff for every difference (also the disclosed ones)
 //     --fresh   ignore cached output of the real CLI (cache: <tmp>/tf-differential-cache)
 //     --save    write what the real CLI printed to tests/golden/differential.json; the unit tests replay it without the CLI
@@ -18,7 +19,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Workspace } from '../src/tf/index.js'
 import { digest, playScenario, transcript } from './normalize.mjs'
-import { DISCLOSED, scenarios } from './differential-scenarios.mjs'
+import { DISCLOSED, scenarios as fixed } from './differential-scenarios.mjs'
+import { chapterScenarios } from './differential-chapters.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const TF = process.env.TF_BIN || path.join(ROOT, '.tf-bin', 'terraform')
@@ -99,6 +101,7 @@ function lineDiff(a, b) {
 
 if (!fs.existsSync(TF)) { console.log(`No real CLI at ${TF}: nothing was compared.`); process.exit(0) }
 const VERSION = fs.statSync(TF).size
+const scenarios = [...fixed, ...chapterScenarios()]
 const list = scenarios.filter(s => s.name.includes(filter))
 const names = new Set()
 for (const s of scenarios) { if (names.has(s.name)) throw new Error(`duplicate scenario ${s.name}`); names.add(s.name); checkSafe(s) }
@@ -128,6 +131,8 @@ const CHECKS = {
   wrap: (a, b) => a.replace(/[\s│]+/g, ' ') === b.replace(/[\s│]+/g, ' '),
   // Identical apart from the names of undeclared variables.
   names: (a, b) => { const cut = t => t.replace(/\s+/g, ' ').replace(/variable named "\w+"/g, 'variable'); return cut(a) === cut(b) },
+  // Identical apart from which command is suggested.
+  near: (a, b) => { const cut = t => t.replace(/Did you mean "[\w-]+"\?/g, 'Did you mean'); return cut(a) === cut(b) },
   // Identical once repeated diagnostics are dropped.
   twice: (a, b) => { const once = t => blocks(t).filter((l, i, all) => all.indexOf(l) === i || /^(\$ |\[exit )/.test(l)).join('\n'); return once(a.replace(MORE, '')) === once(b.replace(MORE, '')) },
 }
@@ -137,7 +142,7 @@ for (const r of results) for (const c of r.s.checks ?? []) if (!r.same && !CHECK
 const same = results.filter(r => r.same && !r.s.known)
 const known = results.filter(r => !r.same && r.s.known)
 const bad = results.filter(r => !r.same && !r.s.known)
-const stale = results.filter(r => r.same && r.s.known && !r.s.checks?.includes('names')) // random order may match by chance
+const stale = results.filter(r => r.same && r.s.known && !r.s.checks?.some(c => c === 'names' || c === 'near')) // random order may match by chance
 for (const r of known) console.log(`disclosed  ${r.s.name}: ${r.s.known}${has('--show') ? `\n${lineDiff(r.a, r.b)}` : ''}`)
 for (const r of stale) console.log(`STALE      ${r.s.name}: marked as known but identical`)
 for (const r of bad) console.log(`DIFFERS    ${r.s.name}${has('--show') ? `\n${lineDiff(r.a, r.b)}` : ''}`)
@@ -145,8 +150,8 @@ const commands = list.reduce((n, s) => n + s.steps.length, 0)
 console.log(`${list.length} scenarios, ${commands} command lines: ${same.length} identical, ${known.length} disclosed differences, ${bad.length} undisclosed, ${stale.length} stale`)
 if (has('--save') && !filter && !bad.length && !stale.length) {
   // Long transcripts are stored as a digest: this tool shows the difference when one changes.
-  const record = Object.fromEntries(same.map(r => [r.s.name, { boxed: r.boxed.map(Number).join(''), ...(r.a.length > 5000 ? { digest: digest(r.a) } : { text: r.a }) }]))
+  const record = Object.fromEntries(same.filter(r => !r.s.live).map(r => [r.s.name, { boxed: r.boxed.map(Number).join(''), ...(r.a.length > 5000 ? { digest: digest(r.a) } : { text: r.a }) }]))
   fs.writeFileSync(path.join(ROOT, 'tests', 'golden', 'differential.json'), `${JSON.stringify(record, null, 1)}\n`)
-  console.log(`saved ${same.length} transcripts`)
+  console.log(`saved ${Object.keys(record).length} transcripts`)
 }
 process.exit(bad.length || stale.length ? 1 : 0)

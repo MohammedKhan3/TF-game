@@ -68,10 +68,10 @@ export function fogBand(g, vw, y, h, color, a, scroll, scale = 2.2) {
 
 // --- silhouettes standing on ridges
 const FEATURES = {
-  pylons(g, x, y, s, r, th) { // dead way-lamps and bare bridge posts
+  pylons(g, x, y, s, r, th) { // way-lamp posts with nothing on the hook, and bare bridge posts
     g.lineWidth = 2.6 * s
     line(g, x, y + 8, x, y - 46 * s)
-    if (r() < 0.55) { g.lineWidth = 1.6 * s; line(g, x, y - 46 * s, x + 13 * s, y - 52 * s); g.fillRect(x + 9 * s, y - 52 * s, 7 * s, 10 * s) } else { line(g, x - 7 * s, y - 38 * s, x + 7 * s, y - 38 * s); g.lineWidth = 1.2 * s; line(g, x - 7 * s, y - 38 * s, x, y - 22 * s); line(g, x + 7 * s, y - 38 * s, x, y - 22 * s) }
+    if (r() < 0.55) { g.lineWidth = 1.6 * s; line(g, x, y - 46 * s, x + 13 * s, y - 52 * s); line(g, x + 13 * s, y - 52 * s, x + 13 * s, y - 47 * s) } else { line(g, x - 7 * s, y - 38 * s, x + 7 * s, y - 38 * s); g.lineWidth = 1.2 * s; line(g, x - 7 * s, y - 38 * s, x, y - 22 * s); line(g, x + 7 * s, y - 38 * s, x, y - 22 * s) }
   },
   masts(g, x, y, s, r) {
     const h = r.range(80, 170) * s

@@ -14,9 +14,11 @@ const line = run => ({ run })
 const A = res('a', '  input = "oak"')
 const TWO = `${res('a', '  input = "oak"')}\n${res('b', '  input = terraform_data.a.output')}`
 export const DISCLOSED = {
-  twice: 'real `init` prints structural errors twice',
+  twice: 'the CLI prints some errors more than once (structural ones in `init`, stray labels everywhere)',
   first: 'only the first syntax error of a file is reported',
   help: 'help texts are shorter',
+  near: 'where several command names are equally near, the CLI suggests one of them at random',
+  order: 'undeclared variables are listed in the order of the file; the CLI has no fixed order',
   zero: 'dividing by zero is an error (the CLI produces an infinite number that it cannot show)',
   digits: 'numbers have about 16 significant digits',
 }
@@ -430,5 +432,131 @@ for (const [f, good] of Object.entries(GOOD)) {
   add(`function-${f}-messages`, file(c => c), [INIT, 'validate'])
   add(`function-${f}-values`, file(c => `try(${c}, "ERROR")`), [INIT, 'plan', APPLY, 'output'])
 }
+
+// ---- judge round 2: required_providers (U1, U4, U5)
+const LOCAL = 'terraform.io/builtin/terraform'
+const own = (...entries) => `terraform {\n  required_providers {\n${entries.map(e => `    ${e}\n`).join('')}  }\n}\n`
+const builtinEntry = extra => `terraform = {\n      source = "${LOCAL}"${extra ? `\n      ${extra}` : ''}\n    }`
+const reach = (source, version, extra = '') => `reach = {\n      source  = ${source}\n      version = ${version}${extra}\n    }`
+const PAIR = own(builtinEntry())
+add('req-prov-twice', `${NEED}\n${NEED}`, ['validate', 'plan', 'apply', 'destroy'])
+add('req-prov-twice-files', { 'main.tf': NEED, 'lamps.tf': `${NEED}\n${A}` }, ['validate', 'plan'])
+add('req-prov-twice-in-block', NEED.replace(/^}/m, '  required_providers {\n  }\n}'), ['validate'])
+add('req-prov-twice-other', `${NEED}\n${NEED.replaceAll('reach', 'signal')}`, ['validate'])
+add('req-prov-twice-init', `${PAIR}\n${PAIR}`, ['init', 'validate'], { builtinOnly: true })
+add('req-prov-twice-init-files', { 'main.tf': PAIR, 'lamps.tf': `${PAIR}\n${A}` }, ['init', 'validate', 'plan'], { builtinOnly: true })
+const entries = {
+  'bad-version': reach('"farrow/reach"', '"two"'), 'bad-version-operator': reach('"farrow/reach"', '"=> 2.0"'), 'bad-version-empty': reach('"farrow/reach"', '""'), 'version-number': reach('"farrow/reach"', '2.0'), 'version-null': reach('"farrow/reach"', 'null'), 'version-list': reach('"farrow/reach"', '["2.0"]'),
+  'bad-source': reach('"farrow reach"', '"~> 2.0"'), 'source-url': reach('"https://github.com/farrow/reach"', '"~> 2.0"'), 'source-registry-url': reach('"https://registry.terraform.io/farrow/reach"', '"~> 2.0"'), 'source-github': reach('"github.com/farrow/reach"', '"~> 2.0"'), 'source-four': reach('"a/b/c/d"', '"~> 2.0"'), 'source-empty': reach('""', '"~> 2.0"'), 'source-prefix': reach('"farrow/terraform-provider-reach"', '"~> 2.0"'),
+  'source-prefix-short': reach('"terraform-reach"', '"~> 2.0"'), 'source-dot': reach('"./reach"', '"~> 2.0"'), 'source-upper': reach('"Farrow/Reach"', '"~> 2.0"'), 'source-underscore': reach('"farrow_/reach"', '"~> 2.0"'), 'source-dashes': reach('"far--row/reach"', '"~> 2.0"'), 'source-namespace': reach('"far row/reach"', '"~> 2.0"'), 'source-host': reach('"exa mple/farrow/reach"', '"~> 2.0"'), 'source-null': reach('null', '"~> 2.0"'), 'source-var': reach('var.where', '"~> 2.0"'), 'source-bare': reach('farrow/reach', '"~> 2.0"'),
+  extra: reach('"farrow/reach"', '"~> 2.0"', '\n      region  = "x"'), misspelt: 'reach = {\n      sorce   = "farrow/reach"\n      version = "~> 2.0"\n    }', 'misspelt-version': 'reach = {\n      source  = "farrow/reach"\n      verison = "~> 2.0"\n    }',
+  'version-var': reach('"farrow/reach"', 'var.nope'), 'legacy-string': 'reach = "~> 2.0"', 'legacy-bad': 'reach = "two"', list: 'reach = ["farrow/reach"]', number: 'reach = 2', upper: '"Reach" = {\n      source = "farrow/reach"\n    }'.replace(/"Reach"/, 'Reach'), block: 'reach {\n      source  = "farrow/reach"\n      version = "~> 2.0"\n    }', 'block-label': 'provider "reach" {\n      source = "farrow/reach"\n    }',
+  'two-mistakes': `${reach('"farrow reach"', '"two"')}\n    ${reach('"vane signal"', '"x"').replace('reach =', 'signal =')}`, 'no-source': 'reach = {\n      version = "~> 2.0"\n    }', empty: 'reach = {\n    }', underscore: 'my_reach = {\n      source = "farrow/reach"\n    }',
+}
+for (const [n, e] of Object.entries(entries)) add(`req-prov-${n}`, own(e), ['validate', 'plan'])
+add('req-prov-version-declared', `${own(reach('"farrow/reach"', 'var.v'))}\nvariable "v" {\n  default = "~> 2.0"\n}\n`, ['validate', 'plan'])
+add('req-prov-version-local', `${own(reach('"farrow/reach"', 'local.v'))}\nlocals {\n  v = "~> 2.0"\n}\n`, ['validate', 'plan'])
+add('req-prov-version-resource', `${own(reach('"farrow/reach"', 'terraform_data.a.id'))}\n${A}`, ['validate'])
+add('req-prov-unused-block', own('reach {\n      source = "farrow/reach"\n    }'), ['validate', 'plan', 'apply', 'destroy'])
+for (const [n, e] of Object.entries({ 'bad-version': 'version = "two"', extra: 'region = "x"', 'version-var': 'version = var.nope' })) add(`req-prov-init-${n}`, own(builtinEntry(e)), ['init', 'validate'], { builtinOnly: true })
+add('req-prov-init-block', own(builtinEntry().replace(' =', '')), ['init', 'validate'], { builtinOnly: true })
+add('req-prov-init-in-module', { 'main.tf': 'module "m" {\n  source = "./m"\n}\n', 'm/main.tf': `${PAIR}\n${PAIR}` }, ['init', 'validate'], { builtinOnly: true })
+add('req-prov-module-bad-version', { 'main.tf': 'module "m" {\n  source = "./m"\n}\n', 'm/main.tf': own(builtinEntry('version = "two"')) }, ['init', 'validate'], { builtinOnly: true })
+add('req-prov-label', 'terraform {\n  required_providers "x" {\n  }\n}\n', ['validate'])
+add('req-prov-top', 'required_providers {\n}\n', ['validate'])
+
+// ---- a lock file that does not fit the page (chapters 2 and 8). Nothing is installed: these never run `init`.
+const lockFile = o => Object.entries(o).map(([s, [v, c]]) => `provider "registry.terraform.io/${s}" {\n  version = "${v}"\n${c ? `  constraints = "${c}"\n` : ''}  hashes = [\n    "h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",\n  ]\n}\n`).join('\n')
+const LOCKFILE = '.terraform.lock.hcl'
+const SIGNAL = NEED.replace('farrow/reach', 'vane/signal').replace('reach =', 'signal =').replace('~> 2.0', '~> 1.2')
+const BOTH = NEED.replace(/ {2}}\n}\n$/, `${SIGNAL.split('\n').slice(2, 6).join('\n')}\n  }\n}\n`)
+add('lock-missing-one', { 'main.tf': BOTH, [LOCKFILE]: lockFile({ 'farrow/reach': ['2.1.0', '~> 2.0'] }) }, ['validate', 'plan', 'apply'])
+add('lock-other-version', { 'main.tf': NEED, [LOCKFILE]: lockFile({ 'farrow/reach': ['1.4.0', '~> 1.4'] }) }, ['plan', 'apply', 'destroy', 'refresh'])
+add('lock-both-wrong', { 'main.tf': BOTH, [LOCKFILE]: lockFile({ 'farrow/reach': ['1.4.0', '~> 1.4'] }) }, ['plan'])
+add('lock-same-constraint', { 'main.tf': NEED, [LOCKFILE]: lockFile({ 'farrow/reach': ['1.4.0', '~> 2.0'] }) }, ['plan'])
+add('lock-not-installed', { 'main.tf': NEED, [LOCKFILE]: lockFile({ 'farrow/reach': ['2.1.0', '~> 2.0'] }) }, ['plan', 'apply'])
+add('lock-not-installed-two', { 'main.tf': BOTH, [LOCKFILE]: lockFile({ 'farrow/reach': ['2.1.0', '~> 2.0'], 'vane/signal': ['1.3.0', '~> 1.2'] }) }, ['plan'])
+for (const [n, c] of Object.entries({ short: '>= 2', two: '< 3.0, >= 2.0', pessimistic: '~> 2', exact: '2.0.0', equals: '= 2', not: '!= 1.4, > 1.9' })) add(`lock-constraint-${n}`, { 'main.tf': NEED.replace('~> 2.0', c), [LOCKFILE]: lockFile({ 'farrow/reach': ['1.4.0', '~> 1.4'] }) }, ['plan'])
+add('implied-provider', 'resource "signal_mast" "root" {\n  site = "root-mast"\n}\n\ndata "reach_site" "bough" {\n  name = "bough"\n}\n', ['validate', 'plan'])
+add('providers-tree', { 'main.tf': `${BOTH}\nmodule "m" {\n  source = "./m"\n}\n`, 'm/main.tf': NEED.replace('~> 2.0', '>= 2.0') }, ['providers'])
+add('providers-only', NEED, ['providers', 'graph'])
+add('providers-without-lock', BOTH, ['graph'])
+
+// ---- the page in next/ (U2) and other pages whose backend is not ready. Never `init`: this backend is remote.
+const NEXT = 'terraform {\n  required_providers {\n    reach = {\n      source  = "farrow/reach"\n      version = "~> 2.0"\n    }\n  }\n\n  backend "s3" {\n    bucket = "archive"\n    key    = "next/terraform.tfstate"\n    region = "farrow"\n  }\n}\n\nmodule "caretaker" {\n  source = "./caretaker"\n\n  coat = "mended"\n}\n'
+const EVERY = ['validate', 'plan', 'apply', 'destroy', 'refresh', 'output', 'output coat', 'output -json', 'show', 'show -json', 'state list', 'state show module.caretaker', 'state show terraform_data.a', 'state rm terraform_data.a', 'state mv terraform_data.a terraform_data.b', 'state pull', 'taint terraform_data.a', 'untaint terraform_data.a', 'import terraform_data.a x', 'force-unlock x', 'force-unlock -force x', 'graph', 'providers', line('echo 1 | terraform console')]
+const quietly = steps => steps.filter(x => typeof x === 'string')
+add('next-page', NEXT, quietly(EVERY))
+add('backend-not-ready', NEXT.replace(/module[\s\S]*$/, A), quietly(EVERY))
+add('backend-not-ready-lock', { 'main.tf': NEXT.replace(/module[\s\S]*$/, A), [LOCKFILE]: lockFile({ 'farrow/reach': ['2.1.0', '~> 2.0'] }) }, ['plan', 'state list', 'output', 'force-unlock x'])
+add('backend-syntax-error', { 'main.tf': NEXT.replace('region = "farrow"', 'region = ') }, ['validate', 'plan', 'state list', 'output', 'show', 'state show terraform_data.a', 'state rm terraform_data.a', 'taint terraform_data.a'])
+add('syntax-every-command', syntax['missing-value'], quietly(EVERY))
+add('undeclared-every-command', 'output "x" {\n  value = var.nope\n}\n', [INIT, ...quietly(EVERY)])
+add('module-missing-every-command', 'module "m" {\n  source = "./m"\n}\n', quietly(EVERY))
+add('backend-local-changed', { 'main.tf': `terraform {\n  backend "local" {\n    path = "x.tfstate"\n  }\n}\n${A}` }, [INIT, APPLY, ...['state list', 'output', 'show', 'state show terraform_data.a', 'taint terraform_data.a', 'plan', 'init'].map(c => ({ run: `terraform ${c}`, files: { 'main.tf': `terraform {\n  backend "local" {\n    path = "y.tfstate"\n  }\n}\n${A}` } })), ...['state list', 'output', 'show', 'plan'].map(c => ({ run: `terraform ${c}`, files: { 'main.tf': A } }))])
+
+// ---- commands and files (U6, U7, U11 to U14)
+add('cli-near-commands', A, ['status', 'stat', 'stack', 'version2', 'shows', 'plans', 'destory', 'int', 'valdate', 'inport', 'outputs', 'formt', 'ls', 'workspaces', 'gett', 'tests', 'locks'], { known: DISCLOSED.near, checks: ['near'] })
+add('cli-alone', A, [line('terraform'), line('terraform && terraform validate'), line('terraform || terraform validate')], { known: DISCLOSED.help, checks: ['help'] })
+add('cli-plan-file-is-text', { 'main.tf': A, 'dir/x.tf': A }, [INIT, 'apply main.tf', 'show main.tf', 'destroy main.tf', 'apply nope', 'show nope', 'destroy nope', 'show dir', 'apply dir'])
+add('cli-plan-file-other-text', { 'main.tf': `terraform {\n}\n${A}`, 'note.txt': '\n# a note\n', 'false.txt': 'far\n', 'empty.txt': '' }, [INIT, ...['main.tf', 'note.txt', 'false.txt', 'empty.txt'].flatMap(f => [`apply ${f}`, `show ${f}`])])
+add('cli-plan-out-is-page', A, [INIT, 'plan -out=x', 'apply main.tf', 'show x'])
+add('file-byte-order-mark', `\ufeff${A}`, [INIT, 'validate', 'plan', 'fmt -check'])
+add('file-byte-order-mark-tfvars', { 'main.tf': 'variable "v" {\n}\noutput "v" {\n  value = var.v\n}\n', 'terraform.tfvars': '\ufeffv = "x"\n' }, [INIT, 'plan'])
+add('file-crlf', `${A}\noutput "x" {\n  value = terraform_data.a.input\n}\n`.replaceAll('\n', '\r\n'), [INIT, 'validate', 'plan', 'fmt -check'])
+add('file-crlf-error', 'resource "terraform_data" "a" {\r\n  inputt = "oak"\r\n}\r\n', [INIT, 'validate'])
+add('var-without-equals', SPAN, [INIT, line('terraform plan -var span 9'), line('terraform plan -var span= 9'), line('terraform plan -var span 9 -input=false'), line('terraform apply -var span 9'), line('terraform plan -wibble foo')])
+add('provider-quoted', `${res('a', '  provider = "terraform"')}`, [INIT, 'validate', 'plan'])
+add('provider-quoted-alias', res('a', '  provider = "terraform.x"'), [INIT, 'validate'])
+add('provider-reference-alias', res('a', '  provider = terraform.x'), [INIT, 'validate', 'plan'])
+add('provider-expression', res('a', '  provider = 1 + 2'), ['validate'])
+add('value-whole-resource', `${A}\noutput "x" {\n  value = terraform_data.a\n}\n`, [INIT, 'plan', APPLY, 'output', 'output -json', 'plan', 'show'])
+add('value-whole-resource-count', `${res('a', '  count = 2\n  input = count.index')}\noutput "x" {\n  value = terraform_data.a\n}\noutput "y" {\n  value = terraform_data.a[*].output\n}\n`, [INIT, 'plan', APPLY, 'output'])
+add('value-whole-resource-input', `${A}\n${res('b', '  input = terraform_data.a')}`, [INIT, 'plan', APPLY, 'state show terraform_data.b'])
+add('console-whole-resource', A, [INIT, APPLY, { run: 'terraform console', stdin: 'terraform_data.a\nexit\n' }], { known: 'the prompt text of the console is visible' })
+
+// ---- source lines and follow-on errors (U9, U10)
+for (const [n, e] of Object.entries({ 'open-paren': '(6 * 2', 'open-paren-sum': '1 + (2', 'open-call': 'max(6, 2', 'open-list': '[6, 2', 'open-index': 'local.a[0', 'open-index-expression': 'local.a[count.index', 'open-index-text': 'local.a["x"', 'open-index-junk': 'local.a[0 1]', 'open-index-brace': '{ a = local.a[0 }', 'open-index-in-list': '[local.a[0, 1]', 'open-splat-index': 'local.a[*][0', 'open-nested': 'max((1 + 2)', 'extra-paren': '6 * 2)', 'missing-operand': '6 * ', 'open-condition': 'true ? 1', 'open-for': '[for x in [1] : x' })) add(`source-${n}`, res('a', `  input = ${e}`), ['validate'], n === 'extra-paren' ? {} : {})
+for (const [n, e] of Object.entries({ word: '"${var}"', 'word-text': '"a ${var} b"', bare: 'var', local: '"${local}"', count: '"${count}"', module: '"${module}"', each: 'each', data: 'data', 'data-one': 'data.x', path: '"${path}"', self: '"${self}"', terraform: 'terraform', twice: '"${var} ${var}"' })) add(`reference-alone-${n}`, `output "x" {\n  value = ${e}\n}\n`, [INIT, 'validate', 'plan'])
+for (const e of ['var', '"${var}"', '"${local}"', '"${each}"', 'count', 'module', 'data', 'data.x', 'path', '[var, var]']) add(`reference-alone-in-resource-${e.replace(/\W+/g, '-')}`, res('a', `  input = ${e}`), [INIT, 'validate'])
+for (const [n, e] of Object.entries({ template: '"${var.nope} ${var.nada}"', list: '[var.nope, var.nada]', object: '{ a = var.nope, b = var.nada }', call: 'max(var.nope, var.nada)', sum: 'var.nope + var.nada', same: '"${var.nope} ${var.nope}"', condition: 'var.nope ? var.nada : local.x', call_unknown: 'nofun(var.nope)' })) add(`reference-two-${n}`, `${res('a', `  input = ${e}`)}\noutput "x" {\n  value = ${e}\n}\nlocals {\n  y = ${e}\n}\n`, [INIT, 'validate', 'plan'])
+add('reference-and-operator', res('a', '  input = var.nope\n  triggers_replace = 1 + "a"'), [INIT, 'validate', 'plan'])
+add('reference-and-operator-in-one', res('a', '  input = [var.nope, 1 + "a"]'), [INIT, 'validate', 'plan'])
+add('reference-and-unknown-argument', res('a', '  input = var.nope\n  inputt = 1'), [INIT, 'validate', 'plan'])
+add('reference-in-unknown-argument', res('a', '  inputt = var.nope'), [INIT, 'validate', 'plan'])
+add('reference-in-meta-and-body', res('a', '  count = var.nope\n  input = var.nada'), [INIT, 'validate', 'plan'])
+// ---- values for undeclared variables, and broken value files, in every command
+// The JSON records are shorter here (disclosed), and nobody answers a prompt.
+const PLAIN = quietly(EVERY).filter(x => !/json|state pull/.test(x)).map(x => (x === 'apply' ? APPLY : x === 'destroy' ? { run: 'terraform destroy -auto-approve' } : x))
+const LEVEL = 'variable "level" {\n  type    = number\n  default = 5\n}\noutput "x" {\n  value = 1\n}\n'
+add('tfvars-undeclared-every-command', { 'main.tf': LEVEL, 'terraform.tfvars': 'levle = 6\n' }, [INIT, ...PLAIN])
+add('tfvars-broken-every-command', { 'main.tf': LEVEL, 'terraform.tfvars': 'level = \n' }, ['init', ...PLAIN])
+add('tfvars-wrong-type-every-command', { 'main.tf': LEVEL, 'terraform.tfvars': 'level = "high"\n' }, [INIT, ...PLAIN])
+add('tfvars-undeclared-and-error', { 'main.tf': LEVEL.replace('= 1', '= var.nope'), 'terraform.tfvars': 'levle = 6\n' }, [INIT, 'validate', 'plan -input=false'])
+add('tfvars-undeclared-and-structural', { 'main.tf': LEVEL.replace('value', 'valu'), 'terraform.tfvars': 'levle = 6\n' }, ['validate', 'plan -input=false', 'init'])
+add('tfvars-undeclared-three', { 'main.tf': LEVEL, 'terraform.tfvars': 'a = 6\nb = 1\nc = 1\n' }, [INIT, 'validate'], { known: DISCLOSED.order, checks: ['names'] })
+// ---- after a failure, what depends on it is not read
+add('plan-error-dependents', TWO, [INIT, APPLY, { run: 'terraform plan', files: { 'main.tf': `${res('a', '  input = "oak"\n  lifecycle {\n    precondition {\n      condition     = terraform_data.c.output == "x"\n      error_message = "No."\n    }\n  }')}\n${res('b', '  input = terraform_data.a.output')}\n${res('c', '  input = "y"')}` } }, APPLY])
+add('plan-error-dependents-expression', `${TWO}\n${res('c', '  input = terraform_data.b.output')}`, [INIT, APPLY, { run: 'terraform plan', files: { 'main.tf': `${res('a', '  input = "oak"')}\n${res('b', '  input = 1 + terraform_data.a.output')}\n${res('c', '  input = terraform_data.b.output')}` } }])
+add('whole-resource-in-validate', `${A}\noutput "n" {\n  value = 1 + terraform_data.a\n}\noutput "m" {\n  value = 1 + terraform_data.a.input\n}\noutput "o" {\n  value = terraform_data.a.input.wood\n}\n`, [INIT, 'validate', 'plan'])
+add('errors-in-one-value', `locals {\n  a = { x = 1 + "a", y = 1 + "b" }\n  b = [1 + "a", 1 + "b"]\n  c = max(1 + "a", 1 + "b")\n  d = "\${1 + "a"} \${1 + "b"}"\n  e = { (1 + "a") = 1 + "b" }\n  f = true ? 1 + "a" : 1 + "b"\n  g = [for x in ["a", "b"] : 1 + x]\n}\n`, [INIT, 'validate', 'plan'])
+add('errors-in-for', `locals {\n  g = [for x in ["a", "b"] : 1 + x]\n  h = [for x in ["a"] : 1 + x]\n  i = [for x in ["a"] : x.y]\n  j = [for x in ["a", "b"] : x.y]\n  k = { for x in ["a", "b"] : x => 1 + x }\n  l = [for x in ["a", "b"] : x if x > 1]\n  m = [for x in [1, "b"] : 1 + x]\n  n = "%{ for x in ["a", "b"] }\${x.y}%{ endfor }"\n}\n`, [INIT, 'validate'])
+add('stray-label-terraform', 'terraform "x" {\n}\n', ['validate', 'init', 'plan'])
+add('stray-label-twice', 'terraform "x" {\n}\nlocals "y" {\n}\n', ['validate'], { known: DISCLOSED.twice, checks: ['twice'] })
+
+// ---- refresh prints the warnings of the plan it makes
+const SPAM = { 'main.tf': `${A}\n${OAK}`, 'terraform.tfvars': 'spam = 3\n' }
+add('refresh-undeclared', SPAM, [INIT, 'refresh', APPLY, 'refresh', 'refresh -compact-warnings'])
+add('refresh-target', OUTS, [INIT, APPLY, 'refresh -target=terraform_data.a', 'refresh -target=terraform_data.zzz'])
+add('refresh-check', `${A}\n${OAK}`, [INIT, APPLY, 'refresh'])
+add('refresh-deprecated', `${A}\n${res('b', '  depends_on = ["terraform_data.a"]')}`, [INIT, 'refresh', APPLY, 'refresh'])
+add('refresh-changed-page', `${A}\noutput "x" {\n  value = terraform_data.a.output\n}\n`, [INIT, APPLY, { run: 'terraform refresh', files: { 'main.tf': `${res('a', '  input = "ash"')}\n${res('b')}\noutput "x" {\n  value = terraform_data.a.output\n}\noutput "y" {\n  value = 5\n}\n` } }, 'output', 'plan'])
+add('refresh-errors', NOT_TWO, [INIT, 'refresh', { run: 'terraform refresh', files: { 'main.tf': `${A}\noutput "x" {\n  value = var.nope\n}\n` } }])
+add('refresh-foreach-list', `${A}\n${res('b', '  for_each = ["x"]')}`, [INIT, 'refresh'])
+add('refresh-prevent-destroy', res('a', '  triggers_replace = 1\n  lifecycle {\n    prevent_destroy = true\n  }'), [INIT, APPLY, { run: 'terraform refresh', files: { 'main.tf': res('a', '  triggers_replace = 2\n  lifecycle {\n    prevent_destroy = true\n  }') } }])
+add('refresh-removed', TWO, [INIT, APPLY, { run: 'terraform refresh', files: { 'main.tf': A } }, 'state list', { run: 'terraform refresh', files: { 'main.tf': '' } }, 'state list'])
+add('refresh-moved', A, [INIT, APPLY, { run: 'terraform refresh', files: { 'main.tf': `${res('z', '  input = "oak"')}\nmoved {\n  from = terraform_data.a\n  to   = terraform_data.z\n}\n` } }, 'state list'])
+add('refresh-variable', SPAN, [INIT, 'refresh -input=false', { run: 'terraform refresh', stdin: '4\n' }, 'refresh -var span=5', 'output'])
+add('refresh-output-removed', 'output "x" {\n  value = 1\n}\noutput "y" {\n  value = 2\n}\n', [INIT, APPLY, { run: 'terraform refresh', files: { 'main.tf': 'output "x" {\n  value = 3\n}\n' } }, 'output'])
 
 export const scenarios = list

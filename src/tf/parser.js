@@ -173,7 +173,7 @@ class Parser {
             return { k: 'splat', e, steps: null, range: this.range(e.range) }
           }
           const key = this.expr()
-          if (!this.accept(']')) this.fail('Missing close bracket on index', 'The index operator must end with a closing bracket ("]").', this.tok)
+          if (!this.accept(']')) this.openIndex()
           if (key.k === 'lit' && typeof key.v !== 'boolean' && key.v !== null) return this.step(e, { idx: key.v, range: this.range(t) })
           return { k: 'index', e, key, range: this.range(e.range) }
         })
@@ -186,7 +186,7 @@ class Parser {
               if (n.type !== 'IDENT') this.fail('Invalid attribute name', 'An attribute name is required after a dot.', n)
               steps.push({ name: n.text, range: this.range(d) })
             } else {
-              const key = this.within(true, () => { const x = this.expr(); if (!this.accept(']')) this.fail('Missing close bracket on index', 'The index operator must end with a closing bracket ("]").', this.tok); return x })
+              const key = this.within(true, () => { const x = this.expr(); if (!this.accept(']')) this.openIndex(); return x })
               steps.push({ expr: key, range: this.range(d) })
             }
           }
@@ -194,6 +194,15 @@ class Parser {
         }
       } else return e
     }
+  }
+  /** Reported where the next unmatched closing bracket is, or at the end of the file. */
+  openIndex() {
+    let i = this.i
+    for (let nest = 0; this.t[i].type !== 'EOF'; i++) {
+      if (this.t[i].type === '[') nest++
+      else if (this.t[i].type === ']' && nest-- < 1) break
+    }
+    this.fail('Missing close bracket on index', 'The index operator must end with a closing bracket ("]").', this.t[i])
   }
   step(e, s) {
     const range = { file: this.file, start: e.range.start, end: s.range.end }
@@ -210,7 +219,7 @@ class Parser {
         this.next()
         const e = this.within(true, () => {
           const x = this.expr()
-          if (!this.accept(')')) this.fail('Unbalanced parentheses', 'Expected a closing parenthesis to terminate the expression.', this.tok)
+          if (!this.accept(')')) this.fail('Unbalanced parentheses', 'Expected a closing parenthesis to terminate the expression.', this.tok, this.tok, { showFrom: t.start.line })
           return x
         })
         return { k: 'paren', e, range: this.range(t) }
@@ -306,7 +315,7 @@ class Parser {
     const group = !!this.accept('...')
     let cond = null
     if (this.is('IDENT') && this.tok.text === 'if') { this.next(); cond = this.expr() }
-    if (!this.accept(closer)) this.fail("Invalid 'for' expression", `Extra characters after the end of the 'for' expression.`, this.tok)
+    if (!this.accept(closer)) this.fail("Invalid 'for' expression", `Extra characters after the end of the 'for' expression.`, this.tok, this.tok, { showFrom: open.start.line })
     return { k: 'for', keyVar, valVar, coll, key, val, cond, group, range: this.range(open) }
   }
   forIntro() {
@@ -420,6 +429,7 @@ function unindent(flat) {
 
 /** Parses a configuration file. Returns {text, file, ast:{attrs, blocks}, diags}. Never throws for syntax errors. */
 export function parseHCL(text, file = 'main.tf') {
+  text = text.replace(/^\ufeff/, '') // a byte order mark at the start is accepted
   const p = new Parser(text, file)
   const out = { text, file, ast: { attrs: new Map(), blocks: [] }, diags: [] }
   try {

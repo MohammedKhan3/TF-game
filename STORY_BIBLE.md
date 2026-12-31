@@ -39,12 +39,13 @@ Working subtitle: **The Small Hours**
 | 38 | A bridge is altered by hand and nobody is told. It fails under **Casimir Thole**'s younger brother. |
 | 44 | Thole, now Overseer, begins the **Correction**: a nightly apply that returns everything to the written record. Accidents fall. He is right for fifteen years. |
 | 59 | The lake rises. The crews of Small Hours raise the Weir's crest by hand, from 9 to 14. The Correction is paused for the work. They ask for the record to be amended. The request waits in a tray. |
+| 61, spring | The page on the outpost slate is hers too: a first draft for a *replacement* bridge ("four to start with"), never applied. The bridge that stood at the gorge was twelve long. |
 | 61, dusk | Thole resumes the Correction without reading the plan. It says `~ crest = 14 -> 9`. It is approved automatically. The Weir drops, and the lake enters the mains. |
 | 61, night | Caretaker **Idony Marsh** finds the mains running full and the wrong way: every bridge is now a pipe pointing at Small Hours. She sends the night shift home, walks the line to see that nobody is standing on any of it, and leaves a sentence on a pipe in the Mines. |
 | 61, 02:10 | Back at the outpost, she starts a separate job: one new caretaker, for whoever must put this back. She stands the slate in the east window, facing Small Hours, because by morning there will be no mains to finish the work. |
-| 61, 02:31 | She removes Small Hours from state: 37 entries. Terraform forgets the town. The town does not notice. This is Volume 2208. |
-| 61, 02:40 | She runs destroy. 412 managed objects go, in reverse dependency order: lamps, bridges, mains, and the Weir last. With no mains to follow, the lake leaves by the old river. The town is safe, stranded, and on nobody's record. |
-| 61, 02:41 | One minute in, with the far lamps already going, she writes the outpost log's last page and initials it. She tells Nib to wait, and to mind the slate. She takes the page for the ridge bridge off its nail, to find her way home by. The run takes most of an hour. Passing the Mines she scratches a line beside the record as it etches itself. She crosses into Small Hours just before the last bridge goes. |
+| 61, 02:31 | She removes Small Hours from state: 37 entries, one for each household. Terraform forgets the town. The town does not notice. This is Volume 2208. |
+| 61, 02:40 | She runs destroy. 412 managed objects go, in reverse dependency order: lamps, then bridges, near end first, then mains, and the Weir last. The bridges wait for the lamps, and go from the outpost outwards, one at a time. With no mains to follow, the lake leaves by the old river. The town is safe, stranded, and on nobody's record. |
+| 61, 02:41 | One minute in, with the far lamps already going out, she writes the outpost log's last page and initials it. She tells Nib to wait, and to mind the slate. She takes the page for the ridge bridge off its nail, to find her way home by. The run takes most of an hour, and she walks in front of it: each bridge goes behind her once she is over. Passing the Mines she scratches a line beside the record as it etches itself. She crosses into Small Hours just before the last bridge, the far one, goes. |
 | 61, morning | Statekeeper **Ottoline Fenn** runs apply to bring it all back. The plan offers 449 to add, a town among them: houses without people. She can answer neither yes nor no. The prompt stays open, and so does the lock. Volume 2208 is already missing: Thole has taken it, left a flower, and never dared to open it. |
 | 61 to 72 | Small Hours lights one lamp every night, turned on the outpost's window. That light is all the power the job has. It prints `Still creating...` for eleven years. Every evening Nib shoves the slate round to face the east. |
 | 72 | The last night's worth arrives. `Apply complete! Resources: 1 added.` **You** open your eyes. |
@@ -53,7 +54,7 @@ Working subtitle: **The Small Hours**
 - **Who wrote the outpost's last log page?** Idony, at 02:41, watching her own destroy begin. She is frightened because she is doing it. Nothing on the page is false: she "counted twice" the people, not the lamps.
 - **Why did you take eleven years, and why did you finish now?** A caretaker needs one night on full mains. There were none. You were made by one distant lamp, a night at a time, and in year 72 it was enough. The town that was saved finished the person who came to find it. Nobody planned the date; Idony worked it out on a biscuit tin as "about eleven years".
 - **Why did nobody cross from Small Hours, or call out?** The lake left by the old river, which now runs between them and everyone else; there is no bridge and nothing to build one with. And they chose not to sign the light. Whatever is written on the record can be corrected, and the man who corrects does not read. They voted, thirty to seven, to shine and not to say who they were. Hence `managed_by = ""`.
-- **Why did only Sorrel notice?** Fog. The beacon shows through one gap in the trees, for one hour. Sorrel wrote to the Core twice. Thole filed it under weather. Nib saw it every night, never knew who lit it, and was afraid to hope.
+- **Why did only Sorrel notice?** Fog. It lifts for one hour a night, everywhere at once; anyone up, and looking, sees the beacon. Hardly anyone is. The bench at the gap is only where Sorrel looks from, and what Sorrel mostly did was hear it. Sorrel wrote to the Core twice. Thole filed it under weather. Nib saw it every night, never knew who lit it, and was afraid to hope.
 
 ### The central mystery
 *Who destroyed the Farrow Reach, and why does no record of Small Hours exist?* The player examines three witnesses: **configuration** (what was wanted), **state** (what was remembered) and **reality** (what is there). Each tells the truth. Each has been mistaken for the whole truth.
@@ -146,7 +147,7 @@ Working subtitle: **The Small Hours**
   - *Shift notice:* "Following the departure of Worker 3, Worker 4 is now Worker 3. Worker 4's wife has asked us to stop writing to her."
   - *Catalogue, page 40, ATTENDANT:* "Raised to order. Steady hands, sound judgement, arrives without a past. Allow one night on full mains. Without mains, allow patience. Discontinued: customers kept apologising to them."
   - *Tamsin to Bettany:* "You'd like it here. Everybody's awake at the wrong time and nobody minds. Send a lamp. Not a number eleven. *Mine.*"
-- **Revelation:** Small Hours was 37 particular things, and the record had only ever held a quantity.
+- **Revelation:** Small Hours was 37 particular households, and the record had only ever held a quantity.
 - **Completion:** the lamps leave the line and fly to their own hooks, each name lighting in turn.
 
 ### Ch5. Statekeeper's Library
@@ -172,7 +173,7 @@ Working subtitle: **The Small Hours**
 - **Environment:** empty sockets in sequence, lamps then lifts then mains; a dry high-water line that stops dead at a cut pipe; helmets hung neatly, none missing; a hand-built ladder, intact, which nothing ever managed.
 - **Hidden clue:** torn *record*: `Successfully removed 37 resource instance(s).`, stamped 02:31, nine minutes *before* the destroy.
 - **Lore:**
-  - *Etched destroy record:* "Lamps. Bridges. Mains. Weir. `Destroy complete! Resources: 412 destroyed.`" In the margin, by hand, level with *Bridges*, so written while it ran: "Nobody is standing on any of it. I checked. Twice."
+  - *Etched destroy record:* "Lamps. Bridges, near end first. Mains. Weir. `Destroy complete! Resources: 412 destroyed.`" In the margin, by hand, level with *Bridges*, so written while it ran: "Nobody is standing on any of it. I checked. Twice."
   - *Miners' saying:* "What went up last comes down first. Any fool can remember the going up."
   - *Idony, on a pipe:* "Every bridge is a pipe tonight and they all point at the same beds. Can't stop water. Can stop it having anywhere to go."
 - **Revelation:** the destroy was a firebreak.
@@ -255,11 +256,11 @@ Room
 - `ch1.companion.wake` | Nib | Player sits up | You're up. Good. That's good. You're very... up. / Don't talk if you don't want to. I'll cover for us both.
 - `ch1.companion.name` | Nib | First steps | I'm Nib. Survey lantern. Not a kettle, whatever you're thinking.
 - `ch1.companion.footprints` | Nib | Spot `bed`: smooth ash, one trail, starting at the cot | Those are yours. From the bed. Only... from the bed. / Ash gets everywhere! Shall we look at the door? It's an excellent door.
-- `ch1.nib.mugs` | Nib | Spot `mugs` | Two mugs. One of them has grown a coat. / The other one's never been used.
+- `ch1.nib.mugs` | Nib | Spot `mugs` | Two mugs. One of them has grown a coat. / The other one's never been used. It's very clean, mind.
 - `ch1.nib.log` | Nib | After the log page closes | That's the last page. She never left a page half full. Look at it.
 - `ch1.nib.calendar` | Nib | Spot `calendar` | Stopped at sixty-one. I'd have turned the page. No thumbs.
 - `ch1.companion.scrollback` | Nib | Old scrollback read, at `desk` | "One added." / Well. That could be anything. Is that a draught? I think that's a draught.
-- `ch1.nib.window` | Nib | Bark after the slate is taken, main path | Careful with it. It's used to that window. It's faced east for years.
+- `ch1.nib.window` | Nib | Bark after the slate is taken, main path | Careful with it. It's used to that window. Faced east every night for years.
 - `ch1.companion.coat` | Nib | Coat taken, before the label shows | That was the Caretaker's. So I suppose... well. It's cold out.
 - `ch1.nib.no_slate` | Nib | Slate key before the slate | Nothing to write on yet. There's a slate on the dock.
 - `ch1.nib.door_coat` | Nib | Door without coat | Not dressed like that. There's a coat.
@@ -271,7 +272,7 @@ Yard and gorge
 - `ch1.nib.store` | Nib | Spot `store` | Twenty lengths. That's all the timber there is.
 - `ch1.companion.gorge` | Nib | Trigger `gorge`; entry of `gorge` | There was a bridge here. There's still a *page* about a bridge.
 - `ch1.companion.sockets` | Nib | Same trigger, close shot on the empty socket, main path | Not a splinter. Tidy sort of storm, wasn't it.
-- `ch1.nib.edge` | Nib | Spot `edge` | Clean as spoons. I've seen storms. Storms don't wipe up.
+- `ch1.nib.edge` | Nib | Spot `edge` | The water main stops here too. Cut square. I never met a storm with a ruler.
 - `ch1.nib.page` | Nib | Slate opened the first time | There it is. In writing, it's a perfectly good bridge.
 - `ch1.nib.makers` | Nib | Refused before init; first failure of `gorge` | It's forgotten who builds bridges. *Providers*, the page calls them. / I say makers. It does say what would remind it.
 - `ch1.companion.init` | Nib | Init succeeds | Hear that? The outpost's remembered who it knows.
@@ -294,17 +295,21 @@ Loft, tower, ridge
 - `ch1.nib.far` | Nib | Trigger `far`: a light far off in the fog, gone as Nib turns | What? Where? / ...No. That's weather. Weather does that.
 - `ch1.nib.lookout` | Nib | Spot `lookout` | Somebody used to sit up here. It's a bench for two.
 - `ch1.nib.gap` | Nib | Trigger `gap`, a bare nail in frame; entry of `ridge` | Same trouble, smaller. There was a page for this one. Somebody's had it.
-- `ch1.nib.ridge` | Nib | Spot `ridge-post` | RIDGE-STEP. She painted that sign. Look at the state of the S.
+- `ch1.nib.ridge` | Nib | Spot `ridge-post` | RIDGE-STEP. The Caretaker painted that. The last one, I mean. Look at the state of the S.
 - `ch1.nib.ridge_fail` | Nib | On the first failure of `ridge` | Close. It's a fussy reader. So was she, about everything but signs.
 - `ch1.nib.two` | Nib | `ridge` solved, held shot | Two bridges. That's a *road*, that is.
 - `ch1.nib.over` | Nib | Ridge crossed | You wrote that one yourself. From nothing. I watched.
 
 The big lamp
-- `ch1.nib.bare` | Nib | Trigger `bare`; entry of `beacon` | The big one. You could see it from every door in the Reach. / Somebody's had the lamp off it. Left the post nice and tidy.
-- `ch1.nib.overlook` | Nib | Spot `overlook-post` | She painted that sign as well. You can see where she got bored.
+- `ch1.nib.bare` | Nib | Trigger `bare`; entry of `beacon` | The big one. You could see it from every door in the Reach. / No lamp. Not broken. Just... no lamp.
+- `ch1.nib.overlook` | Nib | Spot `overlook-post` | Same brush. You can see where she got bored.
 - `ch1.nib.beacon_fail` | Nib | Not enough oil; first failure of `beacon` | Ten measures of oil, all told. The way-tower's had most of it.
-- `ch1.nib.one` | Nib | `beacon` solved, held shot | One. / ...I've not had a one before.
+- `ch1.nib.one` | Nib | `beacon` solved, held shot | One. / ...I'd forgotten what comes after none.
 - `ch1.companion.end` | Nib | On the bench, after 2.5 s in which nothing answers | They used to answer. / Let's go and ask them why not.
+- `ch1.nib.mug` | Nib | Coat and slate taken, passing the mugs again | I kept that second mug clean. Eleven years. In case.
+- `ch1.nib.freed` | Nib | Oil ran short, but the same run took some back | The tower's let go of its oil *now*. A moment too late. Ask again.
+- `ch1.nib.beacon_dim` | Nib | Big lamp lit, short of its bench | Lit! And the bench is still in the dark. It used to reach the bench.
+
 
 ### Ch2. Provider's Forest
 - `ch2.sorrel.meet` | Sorrel | First approach | That's the Caretaker's coat. / Only ever saw it on the ridge, mind. Never the face.
@@ -333,10 +338,24 @@ The big lamp
 - `ch2.sorrel.relay_weak` | Sorrel | Right bearing, too little power | Right way. Wrong shout. Louder.
 - `ch2.sorrel.beacon` | Sorrel | `relay` solved | Say that again. Lit when? / Nine years I've had that down as an echo.
 - `ch2.companion.two` | Nib | The far point blinks back | ...Two. / Does that count? I'm counting it.
-- `ch2.sorrel.told` | Sorrel | After two | You only get it from this side. One gap, one hour. / I did write to the Core. Twice. They sent a form.
+- `ch2.sorrel.told` | Sorrel | After two | Fog lifts one hour a night. You'd have to be up, and looking. / I did write to the Core. Twice. They sent a form.
 - `ch2.companion.auto` | Nib | After told | Could be automatic. Things can be automatic. / Somebody would still have to bring the oil.
 - `ch2.sorrel.managed` | Sorrel | Beacon record inspected again | "Managed by", and then nothing. Funny thing to leave off. / Most folk forget to sign. That's somebody *not signing*.
 - `ch2.sorrel.end` | Sorrel | Chapter end | Road east goes by the Vault. Wipe your feet. He notices.
+- `ch2.sorrel.ladder` | Sorrel | Sorrel on the east bough, after `bough` | I've a ladder round the back. You never asked.
+- `ch2.sorrel.came_up` | Sorrel | Player reaches the crown | Came up the back ladder. I wanted to hear this one.
+- `ch2.sorrel.plates` | Sorrel | Talked to at the crown before `relay` | Two plates. One I know. The other one I only ever *heard*.
+- `ch2.nib.in` | Nib | Chapter start | Signal masts. They used to hum. You could hear it from the ridge, on a good night.
+- `ch2.nib.someone` | Nib | First sight of Sorrel | There's somebody *there*. Do I look all right? Is my lid straight?
+- `ch2.nib.limp` | Nib | Limp spore, before `maker` | Bouncy once, by the scuff marks. It's got nothing to sing along to.
+- `ch2.nib.stamp` | Nib | Stamp taken from the crate itself | A maker's stamp. It names whoever made the signals.
+- `ch2.nib.fetch` | Nib | Maker named, init not run | Named, but not sent for. It says how, there, under the red.
+- `ch2.nib.swings` | Nib | Canopy deck, below the nests | Nests. Wire ones. They swing, so I shan't be looking.
+- `ch2.nib.peg` | Nib | Lookup of a place nobody surveyed | Nobody surveyed one called that. There's a peg by the edge with the name on.
+- `ch2.nib.pages` | Nib | Spot `relay-note` | Two pages. One points at things. One only asks about them.
+- `ch2.nib.nothing` | Nib | Relay built, beam finds nothing | It's shouting at nothing. Beautifully, though.
+- `ch2.nib.record` | Nib | `relay` solved, before `ch2.sorrel.beacon` | It says: last lit, *last night*.
+
 
 ### Ch3. Variable Vault
 - `ch3.thole.greet` | Thole | Enters the vault | Good evening. You are standing on the inlay. / Casimir Thole. I keep the Core. What's left of it.
@@ -421,7 +440,7 @@ The Correction (new; see Revision 2)
 - `ch5.ottoline.meet_again` | Ottoline | Talked to again, before she answers | I have not been idle. I have been *undecided*, with great discipline.
 - `ch5.ottoline.state` | Ottoline | Shelves inspected | This is not the Reach. It is what was *remembered* of it. / Visitors confuse the two. So did we.
 - `ch5.companion.flip` | Nib | Spot `flip` | The shelves change places when you jump. Don't look at me. I hover.
-- `ch5.ottoline.prompt` | Ottoline | Her screen inspected | It offers me a town. Roofs, wells, thirty-seven fine things. / It does not say who would be in it.
+- `ch5.ottoline.prompt` | Ottoline | Her screen inspected | It offers me a town. Thirty-seven front doors. / It does not say who would be behind them.
 - `ch5.ottoline.stairs` | Ottoline | Spots `chocks` and `stair-post`; entry of `stair` | The book says that stair is lower. The book has never climbed it.
 - `ch5.companion.stairs` | Nib | Plan would lower the stair | It wants to fix it. That's the trouble. It really wants to help.
 - `ch5.companion.gate` | Nib | Spot `gate` | That bell's a Correction. We've met one of those.
@@ -464,10 +483,10 @@ The Correction (new; see Revision 2)
 - `ch6.companion.cage_in` | Nib | Spot `cage-post`; entry of `cage` | Lift and pump on one page, and neither's been introduced.
 - `ch6.rusk.flood` | Rusk | Lift rises into water; first failure of `cage` | Lift's fine! Shaft's full of lake! Nobody told the lift!
 - `ch6.rusk.slack` | Rusk | Lift stands after a second apply, cable slack | It worked the *second* time. I'm not riding "the second time".
-- `ch6.companion.edge` | Nib | Explicit dependency drawn | They never touch, and one still can't start without the other. / I'm not going to say anything about that.
+- `ch6.companion.edge` | Nib | In the lift, looking at the cable; before `confess` | They never touch, and one still can't start without the other. / I'm not going to say anything about that.
 - `ch6.rusk.cage_ok` | Rusk | `cage` solved | Hear that cable? That's a cable that knows what it's holding.
 - `ch6.companion.cache` | Nib | Hidden room `cache`, after the pipe note | She was down here. That night. Before she came home. / She had pipe dust on her sleeves. I told her off about the floor.
-- `ch6.rusk.removed` | Rusk | 37 removed record found | Thirty-seven removed. That's Small Hours. That's all of it. / Nine minutes before the rest. She did them *first*.
+- `ch6.rusk.removed` | Rusk | 37 removed record found | Thirty-seven removed. That's one for every front door in Small Hours. / Nine minutes before the rest. She did them *first*.
 - `ch6.companion.word` | Nib | After removed | It says "removed". The others say "destroyed". / I only mention it. I'm fussy about words.
 - `ch6.rusk.scaffold_in` | Rusk | Spot `works-post`; entry of `scaffold` | Scaffolds out. Floor stays. I'm particularly keen on the floor.
 - `ch6.companion.scaffold_red` | Nib | Destroy plan includes the floor | Four red. Three over there, and one... under us. It's under *us*.
@@ -475,7 +494,8 @@ The Correction (new; see Revision 2)
 - `ch6.rusk.scaffold_fail` | Rusk | The floor went; first failure of `scaffold` | That was the floor! There's a ladder. Everyone uses the ladder once.
 - `ch6.rusk.destroy` | Rusk | `scaffold` solved | Top to bottom, and we're still standing. Lovely manners.
 - `ch6.rusk.brass` | Rusk | Etched record read | "Nobody is standing on any of it. I checked. Twice." / You don't check twice if you're wrecking the place.
-- `ch6.companion.twice` | Nib | After brass | That's in the log, at home. "I have counted twice." / I thought she meant the lamps.
+- `ch6.rusk.walked` | Rusk | After brass | Bridges went near end first. She was walking in front of it.
+- `ch6.companion.twice` | Nib | After that | That's in the log, at home. "I have counted twice." / I thought she meant the lamps.
 - `ch6.companion.confess` | Nib | Lift ascending | I knew Idony. She said wait here and mind the slate. So I did. / There's another thing. I'll tell you at the top. / ...I'll tell you near the top.
 - `ch6.rusk.end` | Rusk | Chapter end | Mains full of lake, all running one way. So she took away the mains. / I'm still angry. I've just run out of people to aim it at.
 
@@ -641,7 +661,7 @@ Short, never an instruction to type something. Chapter 1's replace the ones in t
 | 1 | `gorge` / solved | There is a page about a bridge. / Cross. |
 | 1 | `lamp` / solved | It is dark in the way-tower. / Climb. |
 | 1 | `ridge` / solved | Another gap, and its page is missing. / To the overlook. |
-| 1 | `beacon` / solved | The big lamp is only a post. / Sit down a minute. |
+| 1 | `beacon` / solved | The big lamp ought to reach its bench. / Sit down a minute. |
 | 2 | `maker` | Nobody has told the masts who is speaking. |
 | 2 | `canopy` | The canopy mast hums a wrong note. |
 | 2 | `bough` | The far side is somewhere in the fog. |
@@ -703,7 +723,7 @@ What each spot in GAME_DESIGN.md says. Checkpoints (`check-*`) never speak. `lor
 | 2 | `survey` | Take | `fragment.survey` |
 | 2 | `nest` | Look | `ch2.companion.nest` |
 | 2 | `crown-post` | Slate dock | `ch2.companion.relay_in` |
-| 2 | `relay-note` | Take | `fragment.relay`, `fragment.beacon` |
+| 2 | `relay-note` | Take | `fragment.relay`, `fragment.beacon`, then `ch2.nib.pages` |
 | 2 | `end` | Listen | `ch2.sorrel.end` |
 | 3 | `thole` | Talk | `ch3.thole.greet`, `ch3.companion.tube`; again `ch3.thole.greet_again` |
 | 3 | `storm` | Read | `ch3.thole.storm` |
@@ -736,13 +756,13 @@ What each spot in GAME_DESIGN.md says. Checkpoints (`check-*`) never speak. `lor
 | 4 | `end` | Leave | `ch4.rusk.end` |
 | 5 | `shelves` | Look | `ch5.ottoline.state` |
 | 5 | `flip` | Look | `ch5.companion.flip` |
-| 5 | `rules` | Read | `lore.ch5.rules` |
+| 5 | `rules` | Read | `lore.ch5.rules`; gives the reader's ticket |
 | 5 | `ottoline` | Talk | `ch5.ottoline.meet`, `ch5.companion.meet`, `ch5.ottoline.year`; again `ch5.ottoline.meet_again`; stair solved: `ch5.ottoline.agree`, `ch5.ottoline.no` |
 | 5 | `screen` | Look | `ch5.ottoline.prompt` |
 | 5 | `stair-post` | Slate dock | `ch5.ottoline.stairs` |
 | 5 | `chocks` | Look | `ch5.ottoline.stairs` (once, whichever comes first) |
 | 5 | `slip` | Read | `lore.ch5.slip` |
-| 5 | `gate` | Pull | `ch5.companion.gate` |
+| 5 | `gate` | Ring (needs the reader's ticket from `rules`) | the Correction; if the stair drops, `ch5.ottoline.dropped`, `ch5.companion.gate` |
 | 5 | `stacks-post` | Slate dock | `ch5.ottoline.lock`, `ch5.companion.lock` on the lock error |
 | 5 | `serial` | Look | `ch5.ottoline.gap` |
 | 5 | `shelf-post` | Slate dock | `ch5.ottoline.volume_in` |
@@ -761,7 +781,7 @@ What each spot in GAME_DESIGN.md says. Checkpoints (`check-*`) never speak. `lor
 | 6 | `removed` | Read | `ch6.rusk.removed`, `ch6.companion.word` |
 | 6 | `works-post` | Slate dock | `ch6.rusk.scaffold_in` |
 | 6 | `pipe` | Read | `lore.ch6.pipe`, `ch6.companion.cache` |
-| 6 | `brass` | Read | `lore.ch6.brass`, `ch6.rusk.brass`, `ch6.companion.twice` |
+| 6 | `brass` | Read | `lore.ch6.brass`, `ch6.rusk.brass`, `ch6.rusk.walked`, `ch6.companion.twice` |
 | 6 | `end` | Leave | `ch6.rusk.end` |
 | 7 | `tube` | Listen | `ch7.thole.welcome`; again `ch7.thole.welcome_again` |
 | 7 | `map` | Look | `ch7.companion.map` |
@@ -853,7 +873,7 @@ Offered only when asked for, or after repeated failure. Tiers are at most 110 ch
 |---|---|---|---|---|
 | `hint.ch1.lamp` | Nib | The top ledge is still soft. The light gives out before it gets there. | The rings on the wall say how far. The page says how bright. | One number in the lamp's block is too small. The rings are numbered. |
 | `hint.ch1.ridge` | Nib | Two sockets, clean as spoons, and the page that filled them gone. | One block, one bridge. So: two bridges... | Write a second block under the first. A new name, and the site that's painted on the sign. |
-| `hint.ch1.beacon` | Nib | A post, a bracket, and nothing in it. | You've lit one before. This one is only bigger. | A lamp block of its own: a new name, the site that's painted on the sign, and whatever oil is left. |
+| `hint.ch1.beacon` | Nib | A post, a bracket, and nothing in it. | You've lit one before. This one is only bigger. | A lamp block of its own: a new name, the site that's painted on the sign, and light enough to reach the bench. |
 | `hint.ch2.maker` | Sorrel | Nobody's told it who makes the signals. | Page names one maker. There's two things on it. | Maker's stamp goes up top, beside the other one. Then wake them again. |
 | `hint.ch2.canopy` | Sorrel | It's asking after a mast that isn't there. | Right mast, wrong name. And then: is that note loud enough for up here? | Fix the name it borrows from. Then either raise the root, or give this one its own tone. |
 | `hint.ch2.bough` | Nib | We could build into the fog until it stops being fog. | Somebody measured this once. Their card's by the post. | The survey card asks; the bridge can use the answer. Borrow its span for the length. |

@@ -61,6 +61,9 @@ const BINARY = new Set(['=', '==', '!=', '<', '>', '<=', '>=', '&&', '||', '+', 
 
 /** Canonical formatting: indentation, spacing, aligned "=" and trailing comments. */
 export function fmt(text) {
+  if (/^\ufeff/.test(text)) return fmt(text.slice(1))
+  // Line ends of the Windows kind are kept.
+  if (/\r\n/.test(text) && !/[^\r]\n|^\n/.test(text)) return fmt(text.replaceAll('\r\n', '\n')).replaceAll('\n', '\r\n')
   const { toks, diags } = lex(text)
   if (diags.length) return text
   const items = quoteLabels(group(toks))

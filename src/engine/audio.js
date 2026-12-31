@@ -128,6 +128,7 @@ export class AudioEngine {
       case 'gust': this.noise({ f: 260, f2: 900, q: 1.2, a: 0.5, d: 1.5, v: 0.09, wet: 0.3 }); break
       case 'cloth': this.noise({ f: 420, f2: 190, q: 0.9, a: 0.02, d: 0.22, v: 0.16 }); this.noise({ f: 1300, q: 1.4, t: 0.05, d: 0.09, v: 0.05 }); break
       case 'hint': this.tone({ f: 1175, d: 0.05, v: 0.035, type: 'triangle' }); this.tone({ f: 1175, t: 0.18, d: 0.05, v: 0.03, type: 'triangle' }); break
+      case 'note': this.tone({ f: o.f ?? 262, t: o.t ?? 0, a: 0.008, d: o.long ? 2.6 : 0.9, v: 0.11, type: 'triangle', cut: 2600, wet: 0.8 }); this.tone({ f: (o.f ?? 262) * 2.003, t: o.t ?? 0, a: 0.004, d: 0.4, v: 0.03, wet: 0.8 }); break
       case 'bell': this.tone({ f: 294, a: 0.004, d: 4.2, v: 0.14, wet: 0.9 }); this.tone({ f: 811, a: 0.003, d: 2.2, v: 0.035, wet: 0.9 }); break
       default: break
     }

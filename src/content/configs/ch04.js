@@ -1,6 +1,6 @@
 // Broken Blueprint Factory: count and for_each.
 import { APPLY, INIT, needs, past, REACH } from './common.js'
-import { at, lit, settled } from './geometry.js'
+import { at, lit, peek, settled } from './geometry.js'
 
 const head = `# Lamp line. Do not lean on it.\n\n${needs(REACH)}`
 const LINE = `
@@ -47,6 +47,27 @@ variable "crew" {
 ${hall('var.crew', 5)}`
 const hallPage = (map, more = '') => ({ 'main.tf': `${head}${hall(people(map))}${more}` })
 
+/** His page. Piet is recorded as retired; Tamsin is not recorded. */
+const THOLES_HALL = `# The factory hall, as recorded. - C.T.
+
+${needs(REACH)}${hall(people({ isolde: 4, maud: 3, orrin: 7 }))}`
+/** Somebody else applies another page to the same book (STORY_BIBLE.md 9.4). The player's files come back untouched. */
+export function correction(s, command = APPLY) {
+  const w = s.ws.hall
+  const mine = w.files
+  const me = w.who
+  w.files = Object.fromEntries(Object.entries(mine).filter(([f]) => !/\.tf(vars)?$/.test(f)))
+  w.files['main.tf'] = THOLES_HALL
+  w.who = 'thole@core'
+  try { return w.run(command) } finally { w.files = mine; w.who = me }
+}
+/** What his page would do, worked out on a copy. */
+export function correctionPlan(s) {
+  const w = s.ws.hall
+  const mine = w.files
+  w.files = { ...Object.fromEntries(Object.entries(mine).filter(([f]) => !/\.tf(vars)?$/.test(f))), 'main.tf': THOLES_HALL }
+  try { return peek(s, 'hall').plan ?? null } finally { w.files = mine }
+}
 /** Lamp ids by site: compare before and after to see who was disturbed. */
 export const who = s => Object.fromEntries(s.cloud.list('reach_lamp').map(o => [o.attrs.site, o.id]))
 
@@ -58,7 +79,7 @@ export default {
   seeds(cloud) { cloud.seed('reach_store', { timber: 0, oil: 44 }, 'store-factory') }, // 24 for the line, 20 for the hall
   workspaces: { line: { files: { 'main.tf': line } }, hall: { files: { 'main.tf': FOUND } } },
   history(s) { past(s.ws.line, INIT, APPLY) },
-  events: { /** The shift bell. */ bell: s => s.ws.line.run(APPLY) },
+  events: { /** The shift bell. */ bell: s => s.ws.line.run(APPLY), correction: s => correction(s) },
   fragments: { each: 'for_each = toset([])\n', tags: `${people(NEED)}\n` },
   puzzles: [
     {
@@ -96,6 +117,18 @@ ${LINE.replace('count = 8', 'count = length(local.hooks)').replace('count.index 
       ],
     },
     {
+      // The last spare oil, all on Maud: a plate high up over the gallery goes hard.
+      id: 'attic', optional: true, ws: 'hall', goal: s => lit(s.cloud, 'maud', 7),
+      solutions: [
+        { name: 'spend what is spare on maud', files: hallPage({ ...NEED, maud: 7 }), run: [APPLY] },
+        { name: 'take it from piet', files: hallPage({ ...NEED, maud: 8, piet: 1 }), run: [APPLY, APPLY], refused: 1 },
+      ],
+      mistakes: [
+        { name: 'more than is spare', files: hallPage({ ...NEED, maud: 9 }), run: [APPLY], expect: /NotEnoughInStore/ },
+        { name: 'not far enough', files: hallPage({ ...NEED, maud: 6 }), run: [APPLY], expect: /changed/ },
+      ],
+    },
+    {
       id: 'order', ws: 'hall', goal: s => allLit(s, NEXT) && !at(s.cloud, 'reach_lamp', 'piet'),
       solutions: [
         { name: 'swap one key', files: hallPage(NEXT), run: [APPLY] },
@@ -105,6 +138,18 @@ ${LINE.replace('count = 8', 'count = length(local.hooks)').replace('count.index 
         { name: 'adding without taking piet down', files: hallPage({ ...NEXT, piet: 5 }), run: [APPLY], expect: /NotEnoughInStore/ },
         { name: 'piet\'s old brightness', files: hallPage({ ...NEXT, tamsin: 5 }), run: [APPLY], expect: /1 added/ },
         { name: 'keeping the key, renaming the hook', files: { 'main.tf': head + hall(people(NEED), 'each.value', 'each.key == "piet" ? "tamsin" : each.key') }, run: ['terraform plan'], expect: /forces replacement/ },
+      ],
+    },
+    {
+      // After the Correction. Nothing on the player's page is wrong.
+      id: 'again', ws: 'hall', begin: s => correction(s), goal: s => allLit(s, NEXT) && !at(s.cloud, 'reach_lamp', 'piet'),
+      solutions: [
+        { name: 'apply our page again', run: [APPLY] },
+        { name: 'look first, then apply', run: ['terraform plan', APPLY] },
+      ],
+      mistakes: [
+        { name: 'only looking', run: ['terraform plan'], expect: /1 to add/ },
+        { name: 'his figures on our page', files: hallPage({ isolde: 4, maud: 3, orrin: 7 }), run: ['terraform plan'], expect: /No changes/, recover: { files: hallPage(NEXT), run: ['terraform plan'] } },
       ],
     },
   ],

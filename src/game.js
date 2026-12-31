@@ -5,7 +5,7 @@ import { STEP } from './engine/physics.js'
 import { clamp, damp, line, TILE } from './engine/util.js'
 import { CINEMATICS } from './content/cinematics.js'
 import { chapters, openChapter, saveChapter } from './content/configs/index.js'
-import { LEVELS } from './content/chapters/index.js'
+import { FAULTS, LEVELS } from './content/chapters/index.js'
 import { ACHIEVEMENTS } from './content/achievements.js'
 import { CONCEPTS } from './content/concepts.js'
 import title from './content/chapters/title.js'
@@ -44,6 +44,7 @@ export class Game {
     this.mastery = new Mastery(this)
     this.audio.onPlay = n => this.ui.heard(n)
     this.input.onPress = a => this.press(a)
+    canvas.addEventListener('pointerdown', () => { if (this.ui.dialogue.active && !this.ui.dialogue.options && !this.ui.modal && !this.cinematic) this.ui.dialogue.next() })
     for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => this.audio.unlock(), { capture: true })
     addEventListener('resize', () => this.resize())
     document.addEventListener('visibilitychange', () => { if (document.hidden) { this.save(); this.audio.ctx?.suspend?.() } else { this.stamp = performance.now(); this.audio.ctx?.resume?.() } })
@@ -168,7 +169,7 @@ export class Game {
   }
   startLevel(id, { fresh = false } = {}) {
     const level = this.levels.find(l => l.id === id)
-    if (!level) throw new Error(`no level ${id}`)
+    if (!level) throw new Error(`no level ${id}${FAULTS[id] ? `: ${FAULTS[id]}` : ''}`)
     const rec = (this.profile.chapters[id] ??= {})
     if (fresh) delete rec.snapshot
     const snap = rec.snapshot
@@ -185,14 +186,14 @@ export class Game {
     this.fadeGoal = 0
     this.idle = 0
     this.ui.tutor.hide()
-    if (!snap) { if (!level.intro) this.ui.chapterCard(level); this.director.emit('start') } else this.director.emit('resume')
+    if (!snap) { if (!level.intro) this.ui.chapterCard(level); this.director.emit('start') } else { this.director.emit('resume'); this.director.check() }
     this.save()
   }
   /** Starts over in a slot; what was achieved there stays achieved. */
   newGame(slot) { if (slot) { selectSlot(slot); this.profile = loadProfile() } const keep = this.profile.achievements; this.profile = emptyProfile(); this.profile.achievements = keep; this.startLevel((this.levels.find(l => !l.hidden && l.number === 1) ?? this.levels[0]).id, { fresh: true }) }
   openSlot(n) { selectSlot(n); this.profile = loadProfile(); this.resume() }
   eraseSlot(n) { eraseProfile(n); this.profile = loadProfile() }
-  resume() { this.startLevel(this.profile.current ?? this.levels[0].id) }
+  resume() { this.startLevel(this.levels.some(l => l.id === this.profile.current) ? this.profile.current : this.levels[0].id) }
   isUnlocked(l) { const i = this.levels.indexOf(l); return l.open || this.profile.unlocked.includes(l.id) || !!this.profile.chapters[l.id] || i === 0 || this.levels.slice(0, i).filter(q => q.number).every(q => this.profile.chapters[q.id]?.done) }
   toCheckpoint() { this.closeSlate(); this.onFall(true) }
   onFall(quiet) {
@@ -292,17 +293,19 @@ export class Game {
     this.ui.planbar.classList.remove('stale')
     const fresh = r.plan && r.ok && !r.steps
     if (r.prompt?.kind === 'approve') this.asked = r.plan
+    if (r.steps?.length || (fresh && !r.prompt)) this.director.overtaken()
     if (fresh) {
       const n = this.world.showPlan(r.plan)
       const { add, change, destroy } = r.plan.summary
       this.ui.plan(add || change || destroy ? r.plan.summary : null)
+      this.ui.slate.peek(n > 0)
       this.planFocus = n ? this.sitesFrame(this.world.ghosts) : null
       // Nib goes to look, unless something is about to leave.
       const s = this.world.ghosts.at(-1)
       this.world.nib.goal = !s || s.ghost.kind === 'delete' || s.ghost.kind === 'replace' ? null : { x: s.bounds().x - 26, y: s.bounds().y - 4 }
       this.sent = !!this.world.nib.goal
       if (cmd === 'plan') { this.stats.plans++; this.profile.stats.plans++ }
-    } else if (!r.prompt || !this.world.ghosts.length) { this.world.clearPlan(); this.ui.plan(null); this.planFocus = null }
+    } else if (!r.prompt || !this.world.ghosts.length) { this.ui.slate.peek(!!r.steps?.length); this.world.clearPlan(); this.ui.plan(null); this.planFocus = null }
     if (r.steps?.length) {
       this.stats.applies++
       this.profile.stats.applies++
@@ -320,7 +323,7 @@ export class Game {
       return
     }
     slate.anchor = fresh || !r.ok
-    slate.print(r.lines)
+    slate.print(r.prompt ? r.lines.filter(l => !/^\s*Enter a value:\s*$/.test(l.text ?? '')) : r.lines) // the prompt line below asks already
     slate.prompt(r.prompt ?? null)
     if (!r.ok) this.audio.play('error')
     else if (!r.prompt && !fresh) this.audio.play('ok')
@@ -330,6 +333,7 @@ export class Game {
   /** The part of the world that sites belong to: their own bounds with room for labels, and the view of the post that looks at them. */
   sitesFrame(sockets) {
     if (!sockets.length) return null
+    if (this.ui.slate.el.classList.contains('peek')) return { ...union(sockets.map(s => { const b = s.bounds(); return { x: b.x - 6, y: b.y - 60, w: b.w + 12, h: b.h + 80 } })), maxZoom: 2 }
     const posts = this.world.entities.filter(e => e.type === 'terminal' && e.frame).map(e => ({ x: e.frame[0] * TILE, y: e.frame[1] * TILE, w: e.frame[2] * TILE, h: e.frame[3] * TILE }))
     return union(sockets.flatMap(s => {
       const b = s.bounds()
@@ -359,7 +363,7 @@ export class Game {
     if (!red && r.ok && this.time - (this.remarked ?? -99) < 20) return
     this.remarked = this.time
     const p = r.plan
-    const say = id => d.speak(id)
+    const say = id => d.speak(id, { about: p && !r.steps?.length ? 'plan' : undefined })
     if (r.cancelled) return say(r.declined ? 'sys.nib.apply_said_no' : r.blank ? 'sys.nib.apply_no' : 'sys.nib.apply_y')
     if (r.diagnostics.some(x => /state lock/.test(x.summary))) return say('sys.nib.locked')
     if (!r.ok && r.steps?.length) return say('sys.nib.apply_partial')
@@ -397,7 +401,7 @@ export class Game {
     const l = this.level
     const first = !this.profile.chapters[l.id]?.done
     this.profile.chapters[l.id] = { ...this.profile.chapters[l.id], done: true }
-    const next = this.levels[this.levels.indexOf(l) + 1]
+    const next = l.number ? this.levels.find(q => q.number === l.number + 1) : null
     if (next && !this.profile.unlocked.includes(next.id)) this.profile.unlocked.push(next.id)
     const pick = this.world.entities.filter(e => e.type === 'pickup')
     const side = this.director.puzzles().filter(p => p.optional)

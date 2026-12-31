@@ -1,10 +1,13 @@
+import { FAULTS, loadLevels } from './content/chapters/index.js'
 import { Game } from './game.js'
 
-const boot = () => {
+const boot = async () => {
+  await loadLevels()
   const game = new Game(document.getElementById('view'), document.getElementById('ui'))
   // Hooks for browser tests. See ARCHITECTURE.md.
   window.__game = {
     game,
+    faults: FAULTS, // chapters that could not be loaded, with the reason
     state: () => game.state(),
     get ws() { return game.ws },
     teleport(x, y) { game.world.player.place(x, y); game.world.nib.place(x - 40, y - 60); game.world.camera.snap(game.world.player) },

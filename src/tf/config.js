@@ -4,8 +4,9 @@ import { evalExpr, evalType, NO_REFS, traversals, travText } from './eval.js'
 import { parseExpr, parseHCL } from './parser.js'
 import { notHere, REAL_ARGUMENTS, REAL_BLOCKS } from './real.js'
 import { parseConstraint, satisfies } from './versions.js'
-import { convert, ConvError, toJS } from './types.js'
-import { BUILTIN, fullSource } from './provider.js'
+import { checkRef, parseRef } from './refs.js'
+import { convert, ConvError, isPrim, toJS, typeName, unknown } from './types.js'
+import { badLocalName, BUILTIN, fullSource, parseSource } from './provider.js'
 
 export const TF_VERSION = '1.17.3'
 export const BACKENDS = {
@@ -93,6 +94,8 @@ function loadModule(mod, sources, installed, diags) {
     for (const b of src.ast.blocks) block(mod, b, diags)
   }
   mod.syntaxOk = ok
+  if (!diags.some(d => d.severity === 'error')) { const found = []; resolveRequired(mod, found); diags.push(...found.map(d => ({ ...d, phase: 'graph' }))) }
+  else for (const [n, r] of mod.required) Object.assign(r, { source: fullSource(n), version: undefined })
   mod.ownDiags = [...diags]
   for (const c of mod.calls.values()) loadChild(mod, c, sources, installed, diags)
 }
@@ -116,7 +119,7 @@ function loadChild(mod, c, sources, installed, diags) {
   }
   const dir = joinPath(mod.dir, c.source)
   if (dir === null || !filesIn(sources, dir).length) {
-    diags.push(err('Unreadable module directory', `Unable to evaluate directory symlink: lstat ${dir ?? c.source}: no such file or directory`))
+    diags.push(err('Unreadable module directory', `Unable to evaluate directory symlink: lstat ${missingPart(sources, dir) ?? c.source}: no such file or directory`))
     if (!installed) diags.push(err('Unreadable module directory', `The directory  could not be read for module "${c.name}" at ${c.block.range.file}:${c.block.range.start.line}.`))
     c.unreadable = true
     return
@@ -130,6 +133,8 @@ function loadChild(mod, c, sources, installed, diags) {
   for (const [n, a] of c.args) if (!c.child.variables.has(n)) diags.push(err('Unsupported argument', `An argument named "${n}" is not expected here.${didYouMean(n, [...c.child.variables.keys()].filter(k => !c.args.has(k)))}`, a.nameRange))
   for (const v of c.child.variables.values()) if (v.required && !c.args.has(v.name)) c.missing = [...(c.missing ?? []), v.name]
 }
+/** The first directory on the way to `dir` that does not exist. */
+const missingPart = (sources, dir) => dir?.split('/').map((_, i, all) => all.slice(0, i + 1).join('/')).find(p => !Object.keys(sources).some(f => f.startsWith(`${p}/`))) ?? dir
 const notInstalled = c => err('Module not installed', 'This module is not yet installed. Run "terraform init" to install all modules required by this configuration.', c.block.hdrRange)
 
 function checkLabels(b, n, diags) {
@@ -147,6 +152,7 @@ function checkLabels(b, n, diags) {
 const badName = (what, range) => err(`Invalid ${what} name`, 'A name must start with a letter or underscore and may contain only letters, digits, underscores, and dashes.', range)
 
 function block(mod, b, diags) {
+  if (b.type === 'required_providers') { diags.push(err('Invalid required_providers block', 'A "required_providers" block must be nested inside a "terraform" block.', b.typeRange)); return }
   if (!(b.type in TOP)) { diags.push(unsupportedBlock(b, {}, Object.keys(TOP))); return }
   if (!checkLabels(b, TOP[b.type], diags)) return
   BLOCKS[b.type](mod, b, diags)
@@ -293,16 +299,64 @@ function quotedRef(i, diags) {
 }
 
 function requiredProviders(mod, c, diags) {
+  if (c.labels.length) { diags.push(err('Extraneous label for required_providers', 'No labels are expected for required_providers blocks.', c.labelRanges[0])); return }
+  if (mod.requiredBlock) { diags.push(err('Duplicate required providers configuration', `A module may have only one required providers configuration. The required providers were previously configured at ${at(mod.requiredBlock.hdrRange)}.`, c.hdrRange)); return }
+  mod.requiredBlock = c
+  if (c.body.blocks.length) { for (const x of c.body.blocks) diags.push(err(`Unexpected "${x.type}" block`, 'Blocks are not allowed here.', x.typeRange)); return }
+  const wrong = (detail, range) => { diags.push(err('Invalid required_providers object', detail, range)) }
   for (const [name, a] of c.body.attrs) {
-    const v = collect(diags, () => evalExpr(a.expr, NO_REFS))
-    if (!v) continue
-    const js = toJS(v)
-    const spec = typeof js === 'string' ? { version: js } : js
-    if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) { diags.push(err('Invalid required_providers object', 'required_providers entries must be strings or objects.', a.expr.range)); continue }
-    for (const k of Object.keys(spec)) if (!['source', 'version', 'configuration_aliases'].includes(k)) diags.push(err('Invalid required_providers object', 'required_providers objects can only contain "version", "source" and "configuration_aliases" attributes. To configure a provider, use a "provider" block.', a.expr.range))
-    if (spec.source !== undefined && !/^([\w.-]+\/){0,2}[\w-]+$/.test(spec.source)) { diags.push(err('Invalid provider source string', 'The "source" attribute must be in the format "[hostname/][namespace/]name"', a.expr.range)); continue }
-    if (spec.version !== undefined && !parseConstraint(String(spec.version))) { diags.push(err('Invalid version constraint', 'This string does not use correct version constraint syntax.', a.expr.range)); continue }
-    mod.required.set(name, { source: fullSource(spec.source ?? name), version: spec.version, range: a.range })
+    const e = a.expr
+    const bad = badLocalName(name)
+    if (bad) { diags.push(err('Invalid provider local name', bad, e.range)); continue }
+    const r = { name, range: a.range, block: c }
+    if (e.k === 'object') {
+      for (const { key, value } of e.items) {
+        if (!['source', 'version', 'configuration_aliases'].includes(key.v)) { wrong('required_providers objects can only contain "version", "source" and "configuration_aliases" attributes. To configure a provider, use a "provider" block.', key.range); break }
+        r[key.v] = value
+      }
+    } else {
+      // The short form of old versions: only a version constraint.
+      const v = collect(diags, () => evalExpr(e, NO_REFS))
+      if (!v) continue
+      if (!isPrim(v.t)) { wrong('required_providers entries must be strings or objects.', e.range); continue }
+      if (v.v !== null && !parseConstraint(convert(v, 'string').v)) { diags.push(err('Invalid version constraint', 'This string does not use correct version constraint syntax.', e.range)); continue }
+      r.version = e
+    }
+    mod.required.set(name, r)
+  }
+}
+/** Evaluates sources and versions. They may use local values, so the whole module must have been read. */
+function resolveRequired(mod, diags) {
+  const busy = new Set()
+  for (const [name, r] of mod.required) {
+    const value = (e, what) => {
+      const scope = { quiet: true, resolve: t => {
+        const ref = parseRef(t)
+        const bad = ref.error ?? (['var', 'local'].includes(ref.kind) ? checkRef(t, mod, {}) : err(`Invalid provider ${what}`, `The provider ${what} can only reference constant input variables and local values.`, t.range))
+        if (bad) throw new TfError(bad)
+        if (ref.kind === 'var' || busy.has(ref.name)) return { val: unknown('string'), used: 1 }
+        busy.add(ref.name)
+        try { return { val: evalExpr(mod.locals.get(ref.name).expr, scope), used: 1 } } finally { busy.delete(ref.name) }
+      } }
+      const v = evalExpr(e, scope)
+      if (!v.known) fail(`Unknown provider ${what}`, 'Only literal values and const variables can be evaluated during init.', e.range)
+      if (v.v === null) return null
+      try { return convert(v, 'string').v } catch (x) { if (!(x instanceof ConvError)) throw x; return fail('Incorrect value type', `Invalid expression value: string required, but have ${typeName(v.t)}.`, e.range) }
+    }
+    const [source, version] = [r.source, r.version]
+    Object.assign(r, { source: fullSource(name), version: undefined })
+    collect(diags, () => {
+      if (source) {
+        const text = value(source, 'source')
+        if (text === null) fail('Unsuitable provider source', 'Unsuitable value: null value is not allowed.', source.range)
+        r.source = parseSource(text, source.range)
+      }
+      const text = version && value(version, 'version')
+      if (version && text !== null) {
+        if (!parseConstraint(text)) fail('Invalid version constraint', 'This string is not a valid version constraint.', version.range)
+        r.version = text
+      }
+    })
   }
 }
 
@@ -344,7 +398,10 @@ function resource(mod, b, mode, diags) {
   r.dependsOn = dependsOn(b, diags)
   const p = b.body.attrs.get('provider')?.expr
   r.provider = { name: type.split('_')[0], alias: null }
-  if (p?.k === 'trav') { r.provider = { name: p.root, alias: p.steps[0]?.name ?? null }; r.providerRange = p.range } else if (p) diags.push(err('Invalid provider configuration reference', 'The provider argument requires a provider type name, optionally followed by a period and then a configuration alias.', p.range))
+  if (p?.k === 'trav') { r.provider = { name: p.root, alias: p.steps[0]?.name ?? null }; r.providerRange = p.range } else if (p?.k === 'lit' && typeof p.v === 'string') {
+    const t = quotedRef(p, diags)
+    if (t) { r.provider = { name: t.root, alias: t.steps[0]?.name ?? null }; r.providerRange = p.range }
+  } else if (p) diags.push(err('Invalid provider configuration reference', 'The provider argument requires a provider type name, optionally followed by a period and then a configuration alias.', p.range))
   for (const l of b.body.blocks.filter(c => c.type === 'lifecycle')) lifecycle(r, l, diags)
   mod.resources.set(key, r)
 }

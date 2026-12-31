@@ -235,18 +235,19 @@ export class World {
     this.updateQueue()
     for (const s of this.sockets) s.update(dt, this)
     this.lampLight()
-    for (const e of this.entities) if (!ENTITIES[e.type].hidden?.(e, this)) ENTITIES[e.type].update?.(e, PACED.has(e.type) ? dt * this.pace : dt, this)
+    for (const e of this.entities) if (!ENTITIES[e.type].hidden?.(e, this)) ENTITIES[e.type].update?.(e, PACED.has(e.type) || ENTITIES[e.type].paced ? dt * this.pace : dt, this)
     this.gather(ctl)
     const p = this.player
     const sail = this.winds.some(z => z.sail && overlap(p, z))
     if (sail && !p.sailing) this.sound('cloth')
     p.sailing = sail
     p.crouchT = p.crouching ? (p.crouchT ?? 0) + dt : 0
+    if (this.auto) { const d = this.auto.x - p.cx; if (Math.abs(d) < 4 && p.grounded) { p.x = this.auto.x - p.w / 2; p.vx = 0; this.auto = null; ctl = { ...ctl, left: false, right: false } } else ctl = { ...ctl, left: d < 0, right: d > 0 } }
     p.update(dt, ctl, this)
     for (const ev of p.events) {
       if (ev.type === 'jump') { this.jumps++; this.sound('jump'); this.bursts.dust(p.cx, p.feet, 4, this.dustColor()) }
       if (ev.type === 'land') { this.sound('land', ev); this.bursts.dust(p.cx, p.feet, ev.v > 420 ? 12 : 5, this.dustColor(), ev.v > 420 ? 1.6 : 1); if (ev.v > 620) this.camera.kick(0.22) }
-      if (ev.type === 'bounce') { this.sound('bounce'); this.bursts.motes(p.cx - 26, p.feet - 6, 52, 8, 16, '#c8f0cf', 2.4); const e = this.entities.find(q => q.solid === ev.solid); if (e) ENTITIES[e.type].bounced?.(e) }
+      if (ev.type === 'bounce') { this.sound('bounce'); this.bursts.motes(p.cx - 26, p.feet - 6, 52, 8, 16, '#c8f0cf', 2.4); const e = this.entities.find(q => q.solid === ev.solid); if (e) ENTITIES[e.type].bounced?.(e, this) }
       if (ev.type === 'splash') { this.sound('splash'); this.bursts.splash(p.cx, p.feet - 20, ev.big ? 26 : 12) }
       if (ev.type === 'grab') this.sound('interact')
     }
@@ -275,7 +276,8 @@ export class World {
     const hit = (x, y) => this.solids({ x: x - 1, y: y - 1, w: 2, h: 2 }).find(s => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h)
     const y = p.feet
     let edge = null
-    for (let d = 0; d < 30 * TILE; d += 4) {
+    const far = this.level.sight?.(this) ?? 30 // tiles Nib can see along: fewer in fog
+    for (let d = 0; d < far * TILE; d += 4) {
       const x = p.cx + f * d
       const wall = hit(x, y - 20)
       if (wall && !wall.oneWay) { if (edge !== null) return { x0: edge, x1: f > 0 ? wall.x : wall.x + wall.w, y0: y, y1: y, tiles: Math.abs((f > 0 ? wall.x : wall.x + wall.w) - edge) / TILE }; if (wall.hidden) return null; const wx = f > 0 ? wall.x : wall.x + wall.w; return { x0: wx, x1: wx, y0: y, y1: wall.y, tiles: (y - wall.y) / TILE } }
@@ -411,6 +413,7 @@ export class World {
     g.scale(cam.zoom, cam.zoom)
     g.translate(-cam.x, -cam.y)
     const near = (b, m = 120) => b.x < view.x + view.w + m && b.x + b.w > view.x - m && b.y < view.y + view.h + m && b.y + b.h > view.y - m
+    this.level.behind?.(g, view, this) // the far walls of an interior (art/mural.js)
     // Water and basins sit behind the terrain so that shores overlap them.
     for (const s of this.sockets) if (s.type === 'reach_cistern' && near(s.bounds(), 300)) s.draw(g, th, t, this)
     this.drawChunks(g, view, cam)
@@ -489,6 +492,7 @@ export class World {
     const { th, t } = this
     for (const l of this.shelves) {
       if (!near(l)) continue
+      if (this.level.shelf) { this.level.shelf(g, l, this); continue } // what the light hardens here is not moss
       const { x, y, w, k } = l
       const r = rng(x * 7 + y)
       const soft = 1 - k
@@ -543,6 +547,15 @@ export class World {
       g.fillStyle = alpha(col, l.on ? 0.3 : 0.08); g.fillRect(l.x, l.y, l.w, 13)
       g.strokeStyle = col; g.lineWidth = (l.on ? 2.4 : 1.4) * u; g.setLineDash(l.on ? [] : [4 * u, 5 * u]); g.strokeRect(l.x, l.y, l.w, 13); g.setLineDash([])
       this.tag(g, l.x + l.w / 2, l.on ? l.y - 7 * u : l.y + 13 + 14 * u, l.on ? '\u2713 holds' : '\u2715 stays soft', col, u)
+    }
+    // One thing this lamp ought to light, named in the level: `target {at: [x, y] tiles, yes, no}`.
+    const T = s.def.target
+    if (T) {
+      const [x, y] = [T.at[0] * TILE, T.at[1] * TILE]
+      const on = !!next && Math.hypot(x - c.x, y - c.y) <= next.r
+      const col = on ? HOLDS : LIMP
+      g.strokeStyle = col; g.lineWidth = 2 * u; g.setLineDash(on ? [] : [4 * u, 5 * u]); g.strokeRect(x - 34, y - 14, 68, 32); g.setLineDash([])
+      this.tag(g, x - 34 - 62 * u, y + 6, on ? T.yes : T.no, col, u)
     }
     g.restore()
   }

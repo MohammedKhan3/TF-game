@@ -3,6 +3,7 @@ import { collect, fail, TfError } from './diag.js'
 import { Evaluator } from './evaluator.js'
 import { providerSource } from './config.js'
 import { resourceClosure, waves } from './graph.js'
+import { wholeObject } from './provider.js'
 import { compareInst, configAddr, hashHex } from './store.js'
 import { checkBlocks, outputState, planInstance, providerRef, readData, sensPaths, sourceOf, valsOf } from './plan.js'
 import { deepUnmark, fromJS, object, toJS, tuple, unknown } from './types.js'
@@ -25,9 +26,7 @@ export function applyPlan(o) {
     const def = ev.defOf(res)
     const list = ev.expand(mi, res).map(({ key }) => {
       const i = insts.get(address(mi, res, key))
-      const v = i ? object(valsOf(def, i)) : object(Object.entries(def.attrs).map(([n, a]) => [n, unknown(a.type)]))
-      v.resource = true
-      v.hidden = def.hidden
+      const v = wholeObject(def, i ? valsOf(def, i) : undefined)
       return [key, v]
     })
     return res.count ? tuple(list.map(x => x[1])) : res.forEach ? object(list) : list[0][1]
@@ -153,7 +152,7 @@ export function applyPlan(o) {
     insts.set(a.address, { ...inst, attrs, sens: sensPaths(vals) })
     if (updating) counts.change++
     else counts.add++
-    const self = object(valsOf(def, insts.get(a.address)))
+    const self = wholeObject(def, valsOf(def, insts.get(a.address)))
     return { id, attrs, duration: def.duration ?? 1, after: ev.conditions('Resource postcondition failed', res.lifecycle.postconditions, mi, rep, self) }
   }
   function providerError(op, why, verb, res = graph.nodes.get(configAddr(op.a.address))?.item) {
@@ -161,9 +160,22 @@ export function applyPlan(o) {
     fail(w.summary ?? `${verb} ${op.a.address}`, w.detail ?? '', res?.block.hdrRange, { address: op.a.address, ...(res ? { context: `resource "${res.type}" "${res.name}"` } : {}) })
   }
 
+  // Conditions of objects without changes are looked at once more, now that every value is known.
+  ev.invalidate()
+  for (const a of o.actions) {
+    const own = a.action === 'no-op' && a.mode === 'managed' && reps.get(a.key === undefined ? a.address : a.address.slice(0, a.address.lastIndexOf('[')))
+    if (!own || !insts.has(a.address)) continue
+    collect(diags, () => {
+      const def = ev.defOf(own.res)
+      const rep = ev.expand(own.mi, own.res).find(x => x.key === a.key)?.rep ?? {}
+      diags.push(...ev.conditions('Resource precondition failed', own.res.lifecycle.preconditions, own.mi, rep, null))
+      diags.push(...ev.conditions('Resource postcondition failed', own.res.lifecycle.postconditions, own.mi, rep, wholeObject(def, valsOf(def, insts.get(a.address)))))
+    })
+  }
+
   for (const i of insts.values()) if (graph.nodes.has(configAddr(i.address))) i.deps = [...closure(configAddr(i.address))]
   ev.invalidate()
-  if (!o.targeted) diags.push(...checkBlocks(ev))
+  if (!o.targeted) diags.push(...checkBlocks(ev).filter(d => !/known after apply$/.test(d.summary)))
   return { insts, steps, diags, counts, outputs: finalOutputs(o, ev) }
 }
 

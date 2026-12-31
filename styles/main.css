@@ -57,12 +57,12 @@ em { font-style: italic; color: #fff }
 .toast svg { width: 1.5em; height: 1.5em; fill: none; stroke: var(--amber); stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round } .toast small { display: block; color: var(--mute); font-size: .78em } .toast b { font-weight: 600 }
 .toast.out { opacity: 0; transform: translateX(20px) }
 @keyframes slidein { from { opacity: 0; transform: translateX(30px) } }
-#ui > .chapter-card { padding: 1.2em 0 1.5em; background: radial-gradient(closest-side, rgba(6, 9, 16, .62), rgba(6, 9, 16, 0)); position: absolute; left: 0; right: 0; top: 12%; text-align: center; pointer-events: none; text-shadow: 0 2px 24px #000, 0 0 4px #000 }
+#ui > .chapter-card { padding: 1.2em 1.2em 1.5em; background: radial-gradient(closest-side, rgba(6, 9, 16, .62), rgba(6, 9, 16, 0)); position: absolute; left: 0; right: 0; top: 12%; text-align: center; pointer-events: none; text-shadow: 0 2px 24px #000, 0 0 4px #000 }
 .chapter-card small { color: var(--amber); font-size: 1.05em } .chapter-card h2 { font-size: calc(42 * var(--u)); font-weight: 500; line-height: 1.15; letter-spacing: -.01em } .chapter-card p { font-style: italic; font-size: 1.1em }
 .chapter-card.go { animation: card 5.2s ease both }
 @keyframes card { 0% { opacity: 0; letter-spacing: .04em } 18%, 76% { opacity: 1; letter-spacing: 0 } 100% { opacity: 0 } }
 #ui > .caption { position: absolute; left: 0; right: 0; bottom: 3%; text-align: center; font-size: calc(clamp(16px, 20 * var(--u), 30px) * var(--text)); font-style: italic; pointer-events: none; padding: 0 1em }
-.caption b { font-style: normal; font-weight: 600 } .caption.in { animation: fadeup .9s ease both } @keyframes fadeup { from { opacity: 0; transform: translateY(8px) } }
+.caption b { font-style: normal; font-weight: 600; margin-right: .55em } .caption.in { animation: fadeup .9s ease both } @keyframes fadeup { from { opacity: 0; transform: translateY(8px) } }
 #ui > .skip { position: absolute; right: 1.2em; top: .8em; display: flex; gap: .5em; align-items: center; color: var(--mute); padding: .3em .5em }
 
 /* Dialogue */
@@ -152,7 +152,7 @@ em { font-style: italic; color: #fff }
 @media (max-width: 760px), (max-height: 460px) {
   #ui > .slate { height: 62%; min-height: 0 } .slate-in { grid-template-columns: 1fr; inset: 56px 8px 8px } .slate[data-pane=ed] .term, .slate[data-pane=term] .ed { display: none }
   .lg { display: none } .sm { display: inline-grid; place-items: center } .sm svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
-  .tools { top: 12px; right: 8px; gap: 4px; font-size: 16px } .tools .x, .sim summary { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 1px solid var(--edge); border-radius: 8px; background: #14202b; text-decoration: none; font: 600 16px var(--mono) } .sim p { top: 46px; right: 0; width: min(300px, 86vw) } .tools .shut { color: var(--paper) }
+  .tools { top: 12px; right: 8px; gap: 4px; font-size: 16px } .tools .x, .sim summary { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 1px solid var(--edge); border-radius: 8px; background: #14202b; text-decoration: none; font: 600 16px var(--mono) } .sim p { position: fixed; top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-width: 420px } .tools .shut { color: var(--paper) }
   .swap { position: absolute; display: flex; gap: 4px; top: 12px; left: 8px; z-index: 2 } .swap button { min-height: 40px; min-width: 40px; padding: 0 .8em; border-radius: 999px; background: #1a2832 } .swap .on { background: var(--teal); color: #06211e; font-weight: 600 }
   .code-in, .term-in { font-size: 16px } .code { --code: 16px } .tab, .dir { min-height: 40px; min-width: 40px } .chips { flex-wrap: wrap } .chip { flex: none; min-height: 40px; min-width: 44px; padding-inline: .8em } .frag { min-height: 40px } .term-in { min-height: 40px } .term-line { padding-block: 0 } .tray { padding-block: .2em } .panel .x { min-width: 40px; min-height: 40px } .btn { min-height: 40px } .hud-btn { width: 40px; height: 40px }
   .title { left: 26px } .t-item { font-size: 26px }
@@ -195,3 +195,11 @@ em { font-style: italic; color: #fff }
 @media (max-width: 640px) { .diffs { grid-template-columns: 1fr } }
 .report .notes h2 { margin-bottom: .5em }
 #ui > .slate { isolation: isolate } /* its own buttons never rise above a panel */
+
+/* Low screens: the menu keeps clear of the title; a plan folds the slate down to its prompt */
+@media (max-height: 460px) {
+  .title { bottom: 10px; left: 40px; gap: 0 } .t-item { font-size: 19px; padding-block: 0; line-height: 1.5; min-height: 0 } .t-note { display: none }
+  #ui > .slate.peek { height: 112px } .slate.peek .term-out, .slate.peek .term-line { display: none } .slate.peek .chips { flex-wrap: nowrap; padding-top: .3em } .slate.peek .slate-in { inset: 54px 8px 4px }
+  .planbar.low { bottom: calc(76% + 6px) } #ui:has(> .slate.peek) > .planbar { top: 8px !important; bottom: auto !important; left: auto !important; right: 8px }
+  #ui > .bark.docked { max-width: 44vw }
+}

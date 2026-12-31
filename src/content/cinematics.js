@@ -19,8 +19,9 @@ function terraces(g, w, h, t, on) {
   land(g, w, h, h * 0.66, h * 0.34, ridge, '#1c2a40', 0, '#3a4b63')
   g.fillStyle = linear(g, 0, h * 0.5, 0, h * 0.85, [alpha('#5d6f88', 0), alpha('#5d6f88', 0.55), alpha('#5d6f88', 0.1)]); g.fillRect(0, h * 0.5, w, h * 0.35)
   const P = lampPoints(w, h)
-  const post = (p, i) => { const l = on(i); const hh = 46 * p.s; g.strokeStyle = p.k < 0.5 ? '#131d2e' : '#0a101b'; g.lineWidth = 2.6 * p.s; line(g, p.x, p.y + 4, p.x, p.y - hh); line(g, p.x, p.y - hh, p.x + 9 * p.s, p.y - hh); const q = p.s; const lx = p.x + 9 * q; const ly = p.y - hh; g.fillStyle = g.strokeStyle; poly(g, [[lx - 5 * q, ly + 3 * q], [lx, ly - 1.5 * q], [lx + 5 * q, ly + 3 * q]]); g.fill(); g.fillRect(lx - 3.6 * q, ly + 10 * q, 7.2 * q, 1.8 * q); g.lineWidth = 1 * q; line(g, lx - 3.2 * q, ly + 3 * q, lx - 3.2 * q, ly + 11 * q); line(g, lx + 3.2 * q, ly + 3 * q, lx + 3.2 * q, ly + 11 * q); g.fillRect(p.x - 3 * q, p.y - 1, 6 * q, 5 * q); if (l > 0.01) { g.save(); g.globalCompositeOperation = 'lighter'; glow(g, p.x + 9 * p.s, p.y - hh + 6 * p.s, 74 * p.s, '#ffb95a', l * (0.8 + 0.1 * Math.sin(t * 9 + i))); g.restore(); g.fillStyle = `rgba(255,236,190,${l})`; dot(g, p.x + 9 * p.s, p.y - hh + 6 * p.s, 3 * p.s) } }
-  const span = (a, b) => { g.strokeStyle = '#0d1524'; g.lineWidth = 2.4 * b.s; g.beginPath(); g.moveTo(a.x, a.y - 6 * a.s); g.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 - 20 * b.s, b.x, b.y - 6 * b.s); g.stroke() }
+  const post = (p, i) => { const l = on(i); const hh = 46 * p.s; g.strokeStyle = p.k < 0.5 ? '#131d2e' : '#0a101b'; g.lineWidth = 2.6 * p.s; line(g, p.x, p.y + 4, p.x, p.y - hh); line(g, p.x, p.y - hh, p.x + 9 * p.s, p.y - hh); const q = p.s; const lx = p.x + 9 * q; const ly = p.y - hh; g.fillStyle = g.strokeStyle; g.fillRect(p.x - 3 * q, p.y - 1, 6 * q, 5 * q); if (l <= 0.01) { g.lineWidth = 1.2 * q; line(g, lx, ly, lx, ly + 4 * q); return } /* what went out was taken, not switched off */ poly(g, [[lx - 5 * q, ly + 3 * q], [lx, ly - 1.5 * q], [lx + 5 * q, ly + 3 * q]]); g.fill(); g.fillRect(lx - 3.6 * q, ly + 10 * q, 7.2 * q, 1.8 * q); g.lineWidth = 1 * q; line(g, lx - 3.2 * q, ly + 3 * q, lx - 3.2 * q, ly + 11 * q); line(g, lx + 3.2 * q, ly + 3 * q, lx + 3.2 * q, ly + 11 * q); g.fillRect(p.x - 3 * q, p.y - 1, 6 * q, 5 * q); if (l > 0.01) { g.save(); g.globalCompositeOperation = 'lighter'; glow(g, p.x + 9 * p.s, p.y - hh + 6 * p.s, 74 * p.s, '#ffb95a', l * (0.8 + 0.1 * Math.sin(t * 9 + i))); g.restore(); g.fillStyle = `rgba(255,236,190,${l})`; dot(g, p.x + 9 * p.s, p.y - hh + 6 * p.s, 3 * p.s) } }
+  // A span goes with the lamp at its near end.
+  const span = (a, b) => { if (on(P.indexOf(b)) <= 0.01) return; g.strokeStyle = '#0d1524'; g.lineWidth = 2.4 * b.s; g.beginPath(); g.moveTo(a.x, a.y - 6 * a.s); g.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 - 20 * b.s, b.x, b.y - 6 * b.s); g.stroke() }
   P.forEach((p, i) => { if (p.k < 0.5) { if (i) span(P[i - 1], p); post(p, i) } })
   land(g, w, h, h * 0.86, h * 0.26, ridge2, '#0b121f')
   // Lamps throw light on the ground they stand on. The cable of the far ridge goes down into the fog and is not seen to arrive.
@@ -28,7 +29,7 @@ function terraces(g, w, h, t, on) {
   g.save(); g.clip(); g.globalCompositeOperation = 'lighter'; P.forEach((p, i) => { const l = p.k >= 0.5 ? on(i) : 0; if (l > 0.01) { g.save(); g.translate(p.x + 9 * p.s, p.y + 6); g.scale(1, 0.34); glow(g, 0, 0, 120 * p.s, '#e8a23d', 0.5 * l); g.restore() } }); g.restore()
   const d = P.indexOf(near[0])
   const drop = (a, x1, y1) => { const c = linear(g, a.x, 0, x1, 0, ['#0d1524', 'rgba(13,21,36,0)']); g.strokeStyle = c; g.lineWidth = 2 * a.s; g.beginPath(); g.moveTo(a.x, a.y - 6 * a.s); g.quadraticCurveTo((a.x + x1) / 2, a.y, x1, y1); g.stroke() }
-  if (d > 0) { const f = P[d - 1]; drop(f, f.x - 74, f.y + 46); const q = P[d]; g.strokeStyle = linear(g, q.x, 0, q.x + 96, 0, ['#0b121f', 'rgba(11,18,31,0)']); g.lineWidth = 2.4 * q.s; g.beginPath(); g.moveTo(q.x, q.y - 6 * q.s); g.quadraticCurveTo(q.x + 46, q.y + 8, q.x + 96, q.y + 30); g.stroke() }
+  if (d > 0 && on(d) > 0.01) { const f = P[d - 1]; drop(f, f.x - 74, f.y + 46); const q = P[d]; g.strokeStyle = linear(g, q.x, 0, q.x + 96, 0, ['#0b121f', 'rgba(11,18,31,0)']); g.lineWidth = 2.4 * q.s; g.beginPath(); g.moveTo(q.x, q.y - 6 * q.s); g.quadraticCurveTo(q.x + 46, q.y + 8, q.x + 96, q.y + 30); g.stroke() }
   P.forEach((p, i) => { if (p.k >= 0.5) { if (i > d) span(P[i - 1], p); post(p, i) } })
   const r = rng('blades'); g.strokeStyle = '#0b121f'; g.lineWidth = 1.2; for (let i = 0; i < 90; i++) { const x = r() * w; const y = at(ridge2, x, h * 0.86, h * 0.26); g.beginPath(); g.moveTo(x, y + 2); g.quadraticCurveTo(x + 1, y - 4, x + r.range(-3, 5), y - r.range(4, 11)); g.stroke() }
 }
@@ -134,7 +135,7 @@ function throughScope(g, w, h, t, k, pan) {
   g.strokeStyle = '#6b4a22'; g.lineWidth = 9; g.beginPath(); g.arc(x, y, R + 4, 0, TAU); g.stroke(); g.strokeStyle = 'rgba(243,205,140,.7)'; g.lineWidth = 1.4; g.beginPath(); g.arc(x, y, R + 7, 3.4, 5.2); g.stroke()
   g.strokeStyle = 'rgba(243,227,194,.28)'; g.lineWidth = 1; line(g, x - R * 0.12, y, x + R * 0.12, y); line(g, x, y - R * 0.12, x, y + R * 0.12)
 }
-const CODE = ['resource "reach_bridge" "gorge" {', '  site   = "outpost-gorge"', '  length = 12', '}']
+const CODE = ['resource "reach_bridge" "mill" {', '  site   = "mill-race"', '  length = 9', '}']
 
 export const CINEMATICS = {
   opening: { id: 'opening', mood: { density: 0.12, bright: 0.2 }, shots: [

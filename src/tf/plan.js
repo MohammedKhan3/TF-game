@@ -3,6 +3,7 @@ import { collect, err, fail, TfError, warn } from './diag.js'
 import { traversals } from './eval.js'
 import { parseRef, resKey } from './refs.js'
 import { Evaluator, memo, sensitiveOutput, silent } from './evaluator.js'
+import { wholeObject } from './provider.js'
 import { resourceClosure } from './graph.js'
 import { clone, compareInst, configAddr, covers, hashHex, instAddr, keyText, parseAddress } from './store.js'
 import { deepKnown, deepSens, deepUnmark, equal, fromJS, markPaths, nul, object, paths, toJS, tuple, typeJSON, typeFromJSON, unknown } from './types.js'
@@ -16,7 +17,7 @@ export function valsOf(def, inst) {
   return v.v
 }
 export const sensPaths = vals => paths(object(vals), v => v.s).filter(Boolean)
-const objVal = (vals, def) => Object.assign(object(vals), { resource: true, hidden: def.hidden })
+const objVal = (vals, def) => wholeObject(def, vals)
 
 /** Decides what happens to one instance. prior: Map|null, conf: Map. Returns {action, after, replacePaths}. */
 export function planInstance(def, prior, conf, { ignore = [], force = false, replace = undefined } = {}) {
@@ -173,7 +174,8 @@ export class Planner {
     this.diags = []
     this.done = new Map()
     this.closures = new Map()
-    this.ev = new Evaluator({ root: o.root, registry: o.registry, vars: o.vars, resourceValue: (mi, r, ref) => this.resource(mi, r, ref) })
+    this.unread = new Set() // objects that the CLI does not get to: something before them went wrong
+    this.ev = new Evaluator({ root: o.root, registry: o.registry, vars: o.vars, badVars: o.badVars, resourceValue: (mi, r, ref) => this.resource(mi, r, ref) })
     this.ev.onError = e => this.diags.push(...e.diags)
     this.cbd = this.forcedCbd()
     this.included = o.targets.length ? this.targetClosure() : null
@@ -219,14 +221,17 @@ export class Planner {
       ;(mi.planning ??= new Set()).add(res.key)
       const def = this.ev.defOf(res)
       if (!def) throw silent()
-      const list = this.ev.expand(mi, res).map(({ key, rep }) => {
+      const own = [...this.prior.keys()].filter(a => configAddr(a) === res.addr)
+      let reps
+      try { reps = this.ev.expand(mi, res) } catch (e) { own.forEach(a => this.unread.add(a)); throw e }
+      const list = reps.map(({ key, rep }) => {
         const inst = { module: mi.path, mode: res.mode, type: res.type, name: res.name, key }
         const address = instAddr(inst)
         const act = { ...inst, address, res, mi, rep, def }
         if (!this.targeted(address, res.addr)) {
           const p = this.prior.get(address)
           this.done.set(address, 'skipped')
-          return [key, p ? objVal(valsOf(def, p), def) : object(Object.entries(def.attrs).map(([n, a]) => [n, unknown(a.type)]))]
+          return [key, p ? objVal(valsOf(def, p), def) : wholeObject(def)]
         }
         this.done.set(address, 'planned')
         return [key, res.mode === 'data' ? this.data(act) : this.managed(act)]
@@ -239,10 +244,14 @@ export class Planner {
     const { res, mi, rep, def, address } = act
     for (const t of traversals([...res.args.values()].map(a => a.expr))) {
       const r = parseRef(t)
-      if (r.kind === 'resource' && resKey(r) === res.key) fail('Self-referential block', `Configuration for ${address} may not refer to itself.`, t.range)
+      if (r.kind === 'resource' && resKey(r) === res.key) {
+        this.unread.add(address)
+        fail('Self-referential block', `Configuration for ${address} may not refer to itself.`, t.range)
+      }
     }
     const lc = res.lifecycle
-    const conf = this.ev.config(mi, res, rep)
+    let conf
+    try { conf = this.ev.config(mi, res, rep) } catch (e) { if (e instanceof TfError && !e.diags.length) this.unread.add(address); throw e }
     act.providerConfig = this.ev.providerConfig(mi, res)
     let prev = this.prior.get(address)
     const imp = this.imports?.get(address)
@@ -357,7 +366,9 @@ export class Planner {
 /** Failed `check` assertions are warnings, never errors. */
 export function checkBlocks(ev) {
   const out = []
-  for (const m of ev.instances()) for (const c of m.mod.checks) for (const a of c.asserts) out.push(...ev.conditions('Check block assertion failed', [a], m, {}, null).map(d => ({ ...d, severity: 'warning', check: true })))
+  for (const m of ev.instances()) {
+    for (const a of m.mod.checks.flatMap(c => c.asserts)) out.push(...ev.conditions('Check block assertion failed', [a], m, {}, null, true).map(d => ({ ...d, severity: 'warning', check: true })))
+  }
   return out
 }
 

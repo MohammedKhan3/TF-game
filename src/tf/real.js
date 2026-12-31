@@ -26,7 +26,7 @@ const OPERATION = 'allow-deferral backup destroy invoke lock lock-timeout minima
 const STATE = 'state lock lock-timeout backup ignore-remote-version var var-file'
 /** Options of each command, without the leading dash. */
 export const REAL_FLAGS = Object.fromEntries(Object.entries({
-  init: 'backend backend-config cloud compact-warnings force-copy from-module get ignore-remote-version input json lock lock-timeout lockfile migrate-state plugin-dir reconfigure target test-directory upgrade var var-file',
+  init: 'backend backend-config cloud compact-warnings enable-pluggable-state-storage-experiment force-copy from-module get ignore-remote-version input json lock lock-timeout lockfile migrate-state plugin-dir reconfigure state-provider-lock-file target test-directory upgrade var var-file',
   validate: 'json no-tests query test-directory var var-file',
   plan: `${OPERATION} detailed-exitcode generate-config-out out`,
   apply: `${OPERATION} auto-approve`,

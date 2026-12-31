@@ -7,12 +7,20 @@ import {
   typeName, unify, unknown,
 } from './types.js'
 
+/** Evaluates several parts and reports the errors of all of them together. */
+function evalAll(list, fn) {
+  const diags = []
+  let failed = false
+  const out = list.map(x => { const none = {}; const v = collect(diags, () => fn(x), none); failed ||= v === none; return v })
+  if (failed) throw new TfError(diags)
+  return out
+}
 /** scope: {resolve(trav) -> {val, used}, locals?: Map, quiet?: bool (omit value notes for unknowns)} */
 export function evalExpr(e, scope) {
   switch (e.k) {
     case 'lit': return e.v === null ? nul() : fromJS(e.v)
     case 'paren': case 'wrap': return evalExpr(e.e, scope)
-    case 'tuple': return tuple(e.items.map(x => evalExpr(x, scope)))
+    case 'tuple': return tuple(evalAll(e.items, x => evalExpr(x, scope)))
     case 'object': return evalObject(e, scope)
     case 'tmpl': return evalTemplate(e, scope)
     case 'tif': { const b = condition(e.c, scope, e.c); return b === UNK ? unknown('string') : evalExpr(b ? e.t : e.f, scope) }
@@ -38,7 +46,7 @@ function describe(v, quiet) {
   if (!v.known) return v.t === 'dynamic' ? 'will be known only after apply' : `is a ${typeName(v.t)}, known only after apply`
   if (v.v === null) return 'is null'
   if (isPrim(v.t)) return `is ${typeof v.v === 'string' ? JSON.stringify(v.v) : v.v}`
-  if (v.t.k === 'object') return v.v.size ? `is object with ${v.v.size === 1 ? `1 attribute ${JSON.stringify([...v.v.keys()][0])}` : plural(v.v.size + (v.hidden ?? 0), 'attribute')}` : 'is object with no attributes'
+  if (v.t.k === 'object') return v.v.size ? `is object with ${v.v.size === 1 ? `1 attribute ${JSON.stringify([...v.v.keys()][0])}` : plural(v.v.size, 'attribute')}` : 'is object with no attributes'
   const n = Array.isArray(v.v) ? v.v.length : v.v.size
   return n ? `is ${typeName(v.t)} with ${plural(n, 'element')}` : `is empty ${typeName(v.t)}`
 }
@@ -49,8 +57,6 @@ export function valueNotes(e, scope) {
   const out = new Set()
   for (const t of traversals(e)) {
     if (scope.locals?.has(t.root)) {
-      const d = t.steps.length ? null : describe(scope.locals.get(t.root), scope.quiet)
-      if (d) out.add(`${t.root} ${d}`)
       continue
     }
     try {
@@ -168,9 +174,7 @@ function evalObject(e, scope) {
   const out = []
   let unk = false
   let sens = false
-  for (const { key, value } of e.items) {
-    const k = evalExpr(key, scope)
-    const v = evalExpr(value, scope)
+  for (const [{ key }, [k, v]] of evalAll(e.items, i => [i, evalAll([i.key, i.value], x => evalExpr(x, scope))])) {
     sens ||= k.s
     if (!k.known) { unk = true; continue }
     if (k.v === null) oops('Null value as key', "Can't use a null value as a key.", key.range, key, scope)
@@ -194,7 +198,7 @@ function evalFor(e, scope) {
   const obj = new Map()
   let unk = false
   let sens = coll.s
-  for (const [k, v] of entries(coll, e, scope)) {
+  evalAll(entries(coll, e, scope), ([k, v]) => {
     const sc = iterScope(scope, e, k, v)
     if (e.cond) {
       const c = evalExpr(e.cond, sc)
@@ -202,21 +206,21 @@ function evalFor(e, scope) {
       let b
       try { b = convert(c, 'bool') } catch { oops("Invalid 'for' condition", "The 'if' clause value is invalid: a bool is required.", e.cond.range, e.cond, sc, null, { within: e.range }) }
       if (b.v === null) oops("Invalid 'for' condition", "The value of the 'if' clause must not be null.", e.cond.range, e.cond, sc, null, { within: e.range })
-      if (!b.known) { unk = true; continue }
-      if (!b.v) continue
+      if (!b.known) { unk = true; return }
+      if (!b.v) return
     }
     const val = evalExpr(e.val, sc)
-    if (!e.key) { list.push(val); continue }
+    if (!e.key) { list.push(val); return }
     const key = evalExpr(e.key, sc)
     sens ||= key.s
-    if (!key.known) { unk = true; continue }
+    if (!key.known) { unk = true; return }
     if (key.v === null) oops('Invalid object key', 'Key expression in \'for\' expression must not produce a null value.', e.key.range, e.key, sc, null, { within: e.range })
     let ks
     try { ks = convert(key, 'string').v } catch { oops('Invalid object key', 'The key expression produced an invalid result: string required.', e.key.range, e.key, sc, null, { within: e.range }) }
     if (e.group) obj.set(ks, [...(obj.get(ks) ?? []), val])
     else if (obj.has(ks)) fail('Duplicate object key', `Two different items produced the key "${ks}" in this 'for' expression. If duplicates are expected, use the ellipsis (...) after the value expression to enable grouping by key.`, e.key.range, { within: e.range })
     else obj.set(ks, val)
-  }
+  })
   if (unk) return mark(unknown(), sens)
   if (!e.key) return mark(tuple(list), sens)
   return mark(object(e.group ? [...obj].map(([k, v]) => [k, tuple(v)]) : obj), sens)
@@ -227,7 +231,7 @@ function evalTemplate(e, scope) {
   let out = ''
   let unk = false
   let sens = false
-  for (const p of e.parts) {
+  evalAll(e.parts, p => {
     const v = evalExpr(p, scope)
     sens ||= v.s
     if (v.v === null) oops('Invalid template interpolation value', 'The expression result is null. Cannot include a null value in a string template.', p.range, p, scope, null, { within: e.range })
@@ -235,13 +239,13 @@ function evalTemplate(e, scope) {
     try { s = convert(v, 'string') } catch (x) { oops('Invalid template interpolation value', `Cannot include the given value in a string template: ${x.message}.`, p.range, p, scope, null, { within: e.range }) }
     if (s.known) out += s.v
     else unk = true
-  }
+  })
   return new Val('string', unk ? UNK : out, sens)
 }
 function evalTemplateFor(e, scope) {
   const coll = evalExpr(e.coll, scope)
   if (!coll.known) return mark(unknown('string'), coll.s)
-  const vs = entries(coll, e, scope).map(([k, v]) => evalExpr(e.body, iterScope(scope, e, k, v)))
+  const vs = evalAll(entries(coll, e, scope), ([k, v]) => evalExpr(e.body, iterScope(scope, e, k, v)))
   return new Val('string', vs.every(v => v.known) ? vs.map(v => v.v).join('') : UNK, coll.s || vs.some(v => v.s))
 }
 
@@ -327,7 +331,7 @@ function evalCall(e, scope) {
     if (REAL_FUNCTIONS.includes(e.name)) throw new TfError(notHere(`"${e.name}" is a real Terraform function, but it`, '', e.nameRange, { within: e.range }))
     fail('Call to unknown function', `There is no function named "${e.name}".${didYouMean(e.name, REAL_FUNCTIONS)}`, e.nameRange, { within: e.range })
   }
-  let args = e.args.map(a => evalExpr(a, scope))
+  let args = evalAll(e.args, a => evalExpr(a, scope))
   if (e.expand) {
     const last = args.pop()
     if (!last.known || last.t === 'dynamic') return unknown()

@@ -23,6 +23,8 @@ test('init selects provider versions and honours the lock file', () => {
   edit(ws, LAMP, HEADER.replace('~> 2.0', '>= 9.0'))
   assert.match(text(ws.run('terraform init -upgrade')), /no available releases match the given constraints/)
   edit(ws, LAMP, HEADER.replace('slate-co/slate', 'slate-co/slat'))
+  assert.match(text(ws.run('terraform init')), /does not have a[\s│]+provider named registry\.terraform\.io\/slate-co\/slat\b/)
+  edit(ws, LAMP, HEADER.replace('slate-co/slate', 'someone/slate'))
   assert.match(text(ws.run('terraform init')), /this simulator has no provider named/)
 })
 test('required_version is checked', () => {

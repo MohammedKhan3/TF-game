@@ -34,7 +34,7 @@ export function compile(ch, L) {
     say: id => ({ say: need(says, id, 'dialogue') }), bark: id => ({ bark: need(says, id, 'dialogue') }), keys: k => ({ keys: k }), card: () => ({ card: true }), nib: o => ({ nib: o }), shake: n => ({ shake: n }), cinematic: id => ({ cinematic: id }), achievement: id => ({ achievement: id }), checkpoint: id => ({ checkpoint: spot(id) }), lore: id => ({ lore: need(ch.lore ?? {}, id, 'lore') }), flag: (f, value = true) => ({ flag: f, value }), quest: t => ({ quest: t || null }),
     give: id => (id.startsWith('fragment.') ? { give: fragment(id) } : { flag: `item:${need(ch.items ?? {}, id, 'item')}` }),
     event: id => ({ event: need(def.events ?? {}, id, 'event') }), sfx: n => ({ sound: n }), mood: m => ({ nib: { mood: m } }), look: id => ({ nib: { look: spot(id) } }),
-    frame: (r, s = 2) => ({ camera: rect(r), time: s }), wait: s => ({ wait: s, blocks: true }), beat: s => ({ beat: s }), pose: p => ({ pose: p }), page: w => ({ slate: need(def.workspaces, w, 'page') }), end: () => ({ complete: true }),
+    frame: (r, s = 2) => ({ camera: rect(r), time: s }), wait: s => ({ wait: s, blocks: true }), beat: s => ({ beat: s }), pose: p => ({ pose: p }), sit: (x, face) => ({ sit: x, face }), page: w => ({ slate: need(def.workspaces, w, 'page') }), end: () => ({ complete: true }),
   }
   const acts = a => list(a).map(q => {
     if (typeof q === 'function') return q
@@ -122,7 +122,8 @@ export function compile(ch, L) {
   for (const [id, p] of Object.entries(ch.puzzles ?? {})) {
     if (!goals.includes(id)) fail(`unknown puzzle "${id}"`)
     if (p.zone && !(ch.zones ?? []).some(z => z.id === p.zone)) fail(`unknown zone "${p.zone}"`)
-    puzzles.push({ id, room: p.room, do: acts(p.solved) })
+    puzzles.push({ id, room: p.room, here: p.here && `here:${id}`, do: acts(p.solved) })
+    if (p.here) add('zone', `here:${id}`, rect(p.here))
     if (p.bypass) { add('zone', `past:${id}`, rect(p.bypass)); triggers.push({ id: `past-${id}`, on: `enter:past:${id}`, do: [{ bypass: id }] }) }
   }
   const end = Object.entries(L.spots).find(([, s]) => s[0] === 'end')?.[0]

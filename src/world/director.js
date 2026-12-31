@@ -43,10 +43,11 @@ export class Director {
       this.run(t.do, t.parallel)
     })
     if (/^(inspect|pickup|flag|talk|solved):/.test(name)) this.hints.progress()
+    if (name.startsWith('enter:here:')) this.check()
     if (name.startsWith('enter:')) this.game.mastery.check('enter', { id: name.slice(6) })
     this.game.onEvent?.(name, data)
   }
-  run(actions, parallel) { const s = { actions: [...arr(actions)], i: 0, busy: null }; if (parallel) { this.side = [...(this.side ?? []), s] } else this.scripts.push(s) }
+  run(actions, parallel) { const s = { actions: [...arr(actions)], i: 0, busy: null, about: this.about }; if (parallel) { this.side = [...(this.side ?? []), s] } else this.scripts.push(s) }
   get blocking() { return this.scripts.some(s => s.busy?.blocks) }
 
   update(dt) {
@@ -75,12 +76,12 @@ export class Director {
       const lines = this.resolve(a.say)
       if (!lines.length) return null
       // Over an open slate people talk past it: nothing takes the keyboard away from the page.
-      if (G.ui.slate.open) { this.speak(a.say, { fresh: true, keep: true }); return null }
+      if (G.ui.slate.open) { this.speak(a.say, { fresh: true, keep: true, about: script.about }); return null }
       let over = false; G.ui.dialogue.play(lines, () => { over = true })
       return { blocks: true, done: () => over }
     }
     if (a.choose) { if (G.ui.slate.open) G.closeSlate(true); let over = false; G.ui.dialogue.choose(a.choose, o => { over = true; script.actions.splice(script.i, 0, ...arr(o.do)) }); return { blocks: true, done: () => over } }
-    if (a.bark !== undefined) { this.speak(a.bark, { ...a, fresh: G.ui.slate.open }); return null }
+    if (a.bark !== undefined) { this.speak(a.bark, { ...a, fresh: G.ui.slate.open, about: script.about }); return null }
     if (a.wait !== undefined) return timer(a.wait, a.blocks ?? false)
     // Something worked: the slate bows out of the way and nothing new is asked for a moment.
     if (a.beat !== undefined) { G.ui.slate.bow(a.beat); return timer(a.beat) }
@@ -96,6 +97,8 @@ export class Director {
     if (a.nib !== undefined) { const n = a.nib ?? {}; if (n.mood) W.nib.mood = n.mood; if (n.to !== undefined) W.nib.goal = n.to && { x: n.to[0] * TILE, y: n.to[1] * TILE }; if (n.visible !== undefined) W.nib.visible = n.visible; if (n.flare) W.nib.flare = n.flare; if (n.look !== undefined) W.lookAt = n.look && this.point(n.look); return null }
     if (a.event !== undefined) { this.def.events[a.event](G.session); let over = false; W.reconcile(() => { over = true; this.check() }); return { blocks: false, done: () => over } }
     if (a.walk) { W.byId[a.walk.id].walkTo = a.walk.to * TILE; return null }
+    // Goes to a seat on their own feet, then sits: the pose never hangs in the air.
+    if (a.sit !== undefined) { const x = a.sit * TILE; let t = 0; W.auto = { x }; return { blocks: true, done: dt => { t += dt; if (W.auto && t < 6) return false; if (W.auto) W.player.x = x - W.player.w / 2; W.auto = null; W.player.vx = 0; if (a.face) W.player.face = a.face; W.art.pose = 'sit'; W.art.poseHold = 0; return true } } }
     if (a.pose !== undefined) { W.art.pose = a.pose; W.art.poseHold = 0; return null }
     if (a.keys) { G.ui.tutor.show(a.keys); return null }
     if (a.card) { G.ui.chapterCard(this.level); return null }
@@ -130,10 +133,12 @@ export class Director {
   /** Ambient lines above the speaker; never blocks. */
   /** fresh: what was waiting to be said no longer matters, and the current line makes room soon. */
   /** keep: part of the story. It waits its turn and is always shown long enough to read; only remarks are cut short. */
-  speak(x, o = {}) { if (o.fresh) { this.barks = this.barks.filter(l => l.keep); if (this.bark && !this.bark.line.keep) this.bark.dur = Math.min(this.bark.dur, Math.max(1 + this.bark.line.text.length * 0.035, this.bark.t + 0.2)) } if (o.replace) { this.barks = []; this.bark = null } this.barks.push(...this.resolve(x).map(l => ({ ...l, from: o.from, keep: o.keep }))) }
+  speak(x, o = {}) { if (o.fresh) { this.barks = this.barks.filter(l => l.keep); if (this.bark && !this.bark.line.keep) this.bark.dur = Math.min(this.bark.dur, Math.max(1 + this.bark.line.text.length * 0.035, this.bark.t + 0.2)) } if (o.replace) { this.barks = []; this.bark = null } const said = this.resolve(x).map(l => ({ ...l, from: o.from, keep: o.keep, about: o.about })); if (o.about === 'solved') { const i = this.barks.findIndex(l => l.about !== 'solved'); this.barks.splice(i < 0 ? this.barks.length : i, 0, ...said) } else this.barks.push(...said) }
+  /** A plan was carried out or replaced: what was said about it is out of date. */
+  overtaken() { this.barks = this.barks.filter(l => l.about !== 'plan'); if (this.bark?.line.about === 'plan') this.bark.dur = Math.min(this.bark.dur, this.bark.t + 0.15) }
   updateBarks(dt) {
     const ui = this.game.ui
-    if (ui.dialogue.active) { if (this.bark) { ui.bark(null); if (this.bark.t < 0.8) this.barks.unshift(this.bark.line); this.bark = null } this.world.speaking = ui.dialogue.who; return }
+    if (ui.dialogue.active) { if (this.bark) { ui.bark(null); if (this.bark.t < (this.bark.line.keep ? Math.min(this.bark.dur, 1.2 + this.bark.line.text.length * 0.04) : 0.8)) this.barks.unshift(this.bark.line); this.bark = null } this.world.speaking = ui.dialogue.who; return }
     if (!this.bark && this.barks.length) { const line = this.barks.shift(); this.bark = { line, t: 0, dur: 1.5 + line.text.length * 0.055 }; ui.bark(line); if (line.mood) this.world.nib.mood = line.mood }
     if (this.bark) {
       const b = this.bark
@@ -156,7 +161,7 @@ export class Director {
   /** Tests goals after every command and scripted change. Solving never unsolves. */
   check() {
     for (const p of this.puzzles()) {
-      if (this.solved.has(p.id) || !test(p.when, this.world)) continue
+      if (this.solved.has(p.id) || !test(p.when, this.world) || (p.here && !this.world.byId[p.here]?.on)) continue // `here`: solved from afar, it waits for the player to come and see
       let ok = false
       try { ok = !!p.goal() } catch (e) { console.warn(`goal ${p.id}`, e) }
       if (ok) this.finishPuzzle(p)
@@ -166,14 +171,15 @@ export class Director {
   bypass(id) { if (this.solved.has(id)) return; this.finishPuzzle(this.puzzles().find(p => p.id === id)) }
   finishPuzzle(p) {
     this.solved.add(p.id)
-    this.barks = [] // talk about the attempt is out of date the moment it works
+    this.barks = this.barks.filter(l => l.keep) // talk about the attempt is out of date the moment it works; the story is not
     this.speak([], { fresh: true })
-    if (this.bark) this.bark.dur = Math.min(this.bark.dur, this.bark.t + 0.25)
+    // The word on a success comes first; a story line that is already up gets just long enough to be read.
+    if (this.bark) this.bark.dur = Math.min(this.bark.dur, Math.max(this.bark.t + 0.25, this.bark.line.keep ? 0.8 + this.bark.line.text.length * 0.03 : 0))
     this.hints.reset()
     this.game.audio.play('ok')
     if (p.room && !(this.game.profile.rooms ??= []).includes(p.room)) this.game.profile.rooms.push(p.room)
     this.world.setFlag(`solved:${p.id}`)
-    if (p.do) this.run(p.do)
+    const about = this.about; this.about = 'solved'; if (p.do) this.run(p.do); this.about = about
     this.emit(`solved:${p.id}`)
     this.game.mastery.check('solved', { id: p.id })
     this.game.save()
@@ -186,9 +192,11 @@ export class Director {
   commandDone(r, met) {
     const name = r.command.trim().split(/\s+/)[1] ?? ''
     if (!r.cancelled) this.hints.command(r, met)
+    this.about = r.plan && !r.steps?.length ? 'plan' : undefined
     this.emit(`${r.ok ? 'ok' : 'error'}:${name}`, r)
     this.emit('command', r)
     if (r.steps?.length) this.emit('applied', r)
+    this.about = undefined
   }
 }
 export { ENTITIES }

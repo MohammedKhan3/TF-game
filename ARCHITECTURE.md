@@ -110,7 +110,7 @@ After a command: print, ghosts or animated steps, then `finish()`: goals, trigge
 Socket collision exists only for real, assembled objects. Ghosts never collide.
 
 ## Level files
-Levels are data. Two formats give the same thing; register the result in `src/content/chapters/index.js`.
+Levels are data. Two formats give the same thing; register the result in `src/content/chapters/index.js`. Each chapter is loaded on its own (`loadLevels()`, dynamic `import()`): one that is missing, broken or throws is left out, and `FAULTS[id]` (`__game.faults`) says why; a file that exports `null` is "not built yet". `tools/build.mjs` follows literal `import('./x.js')` and does the same.
 
 **Design format** (use this for the chapters): GAME_DESIGN.md 6.2 plus `layouts[id]`: `export default compile(chapter, layouts.ch01)`. Unknown ids throw at load time.
 - Collision follows `geometry.js` `collide` (tests/browser/design.spec.mjs compares both for all eight layouts, as found and solved).
@@ -119,6 +119,8 @@ Levels are data. Two formats give the same thing; register the result in `src/co
 - `hints` names a dialogue entry `{puzzleId: [tier1, tier2, tier3]}`, or is a list `[{id, when(ctx), tiers | dialogue id, concept, mark}]`: the first entry whose `when` holds is used; `mark` is the text in the page that gets a pencil dot at tier 3.
 - Reference: `chapters/ch01.js`. More fields: `start` (after `intro`), `finale`, `restart`, `forget` (flags cleared by "Restore this place"), `wear {coat, slate}`, `entities` (native), `toy.gust {on, off}` in seconds, `zones[].zoom / floor`, `posts[id].later` (first use does not open the slate), `pages[id].chips`, `puzzles[id].room`, `report.next`.
 - More acts: `bark keys card nib shake cinematic achievement checkpoint`, or a function (ctx, game). With the slate open, `say` becomes a remark at the top left and never takes the keyboard; news toasts wait until the slate is closed.
+- Also: act `sit: (x, face)` (walks there, then sits); `puzzles[id].here: [x, y, w, h]` (a goal met from afar waits until the player is there); `bind` of a lamp may have `target {at, yes, no}` (a mark the plan answers); `speak(id, {keep: true})` for a remark that must be read.
+- A level may have `behind(g, view, world)` (scenery behind the terrain; see `art/mural.js`) and `sight(world)` (how many tiles Nib can measure). A chapter's own art, entities and structures live in `world/art/chNN.js` and register themselves; chapter 2 also swaps the layout's pads and movers for its own entity types after `compile`.
 - `look`: the theme is chosen by chapter id (or `look.theme`); then `weather`, `darkness`, `sky {top, bottom, horizon, ridges, orb, stars}`, `terrain`, `styles {solid index: style}` and `props` are applied. A prop may have `when` / `until` / `lit`: a flag or function. `props` must exist in `art/props.js`.
 - Not covered: `toy` kinds other than `sail` (belts, trays, swapping shelves, buckets and spores come from the layout; echo levers and light-rails do not exist yet), `puzzle.quest` (set quests with an action).
 

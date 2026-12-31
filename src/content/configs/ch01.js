@@ -24,6 +24,8 @@ resource "reach_lamp" "great" {
   brightness = ${n}
 }
 `
+/** From the head of the big lamp to the bench under it, in tiles, rounded up (chapters/ch01.js draws both). */
+const BENCH = 5
 const page = (...parts) => ({ 'main.tf': head + parts.join('') })
 const gorge = n => bridge('gorge', 'outpost-gorge', n)
 const ridge = n => bridge('ridge', 'ridge-step', n)
@@ -96,7 +98,7 @@ export default {
     { name: 'overlook', kind: 'post', span: 1 },
   ],
   seeds(cloud) { cloud.seed('reach_store', { timber: 20, oil: 10 }, 'store-outpost') },
-  workspaces: { outpost: { files: page(gorge(4)) }, next: { files: { 'main.tf': NEXT_PAGE }, who: 'caretaker@slate' } },
+  workspaces: { outpost: { files: page('\n# The new one. Four to start with, to see how it sits. I.M.', gorge(4)) }, next: { files: { 'main.tf': NEXT_PAGE }, who: 'caretaker@slate' } },
   history: castNext,
   fragments: { lamp: lamp(2).trimStart() },
   puzzles: [
@@ -145,14 +147,15 @@ export default {
       ],
     },
     {
-      // The great lamp at the end of the ridge. Ten measures of oil for the whole chapter: a very bright tower leaves none.
-      id: 'beacon', ws: 'outpost', goal: s => lit(s.cloud, 'overlook', 1),
+      // The great lamp at the end of the ridge. Its light has to reach the bench under it. Ten measures of oil for the whole chapter: a tower at six or more has to give some back.
+      id: 'beacon', ws: 'outpost', goal: s => lit(s.cloud, 'overlook', BENCH),
       solutions: [
-        { name: 'one more lamp, with the oil that is left', files: page(gorge(12), lamp(6), ridge(7), great(4)), run: [APPLY] },
-        { name: 'a small light in a file of its own', files: { 'great.tf': great(1).trimStart() }, run: [APPLY] },
+        { name: 'the tower gives up what it can', files: page(gorge(12), lamp(5), ridge(7), great(5)), run: [APPLY, APPLY], refused: 1 },
+        { name: 'a night-light in the tower, the rest up here, in a file of its own', files: { ...page(gorge(12), lamp(2), ridge(7)), 'great.tf': great(8).trimStart() }, run: [APPLY, APPLY], refused: 1 },
         { name: 'nobody needs the tower any more: all the oil', files: page(gorge(12), ridge(7), great(10)), run: [APPLY, APPLY], refused: 1 },
       ],
       mistakes: [
+        { name: 'only the oil that is left', files: page(gorge(12), lamp(6), ridge(7), great(4)), run: [APPLY], expect: /1 added/ },
         { name: 'more oil than there is', files: page(gorge(12), lamp(6), ridge(7), great(8)), run: [APPLY], expect: /NotEnoughInStore[\s\S]*holds 10/ },
         { name: 'the wrong name for the place', files: page(gorge(12), lamp(6), ridge(7), great(4).replace('overlook', 'big-lamp')), run: [APPLY], expect: /SiteNotSurveyed[\s\S]*overlook/ },
         { name: 'a second lamp in the tower', files: page(gorge(12), lamp(6), ridge(7), great(4).replace('overlook', 'way-lamp')), run: [APPLY], expect: /SiteOccupied/ },
