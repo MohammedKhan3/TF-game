@@ -1,0 +1,56 @@
+{
+  "title": "state mv and state rm",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "phase": "before",
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply",
+        "-auto-approve"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "state",
+        "mv",
+        "terraform_data.bridge",
+        "terraform_data.span"
+      ],
+      "phase": "main",
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "state",
+        "rm",
+        "terraform_data.span"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

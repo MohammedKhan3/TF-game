@@ -1,0 +1,47 @@
+{
+  "title": "switching count to for_each re-addresses instances; adding count moves to [0]",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "phase": "before",
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply",
+        "-auto-approve"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "phase": "main",
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply",
+        "-auto-approve"
+      ],
+      "phase": "single",
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "phase": "counted",
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

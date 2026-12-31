@@ -1,0 +1,28 @@
+{
+  "title": "unsupported argument, without and with a suggestion",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "validate"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "validate"
+      ],
+      "phase": "typo",
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

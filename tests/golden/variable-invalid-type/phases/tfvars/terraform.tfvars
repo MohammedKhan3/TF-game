@@ -1,0 +1,2 @@
+material = "oak"
+span     = "wide"

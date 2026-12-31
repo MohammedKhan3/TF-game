@@ -1,0 +1,29 @@
+{
+  "title": "required variable without a value: error with -input=false, prompt otherwise",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan",
+        "-input=false"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "stdin": "oak\n",
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

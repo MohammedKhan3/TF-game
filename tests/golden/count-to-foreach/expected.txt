@@ -1,0 +1,72 @@
+$ terraform plan
+terraform_data.lantern[1]: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000001]
+terraform_data.lantern[0]: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000002]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+  - destroy
+
+Terraform will perform the following actions:
+
+  # terraform_data.lantern[0] will be destroyed
+  # (because resource does not use count)
+  - resource "terraform_data" "lantern" {
+      - id               = "aaaaaaaa-0000-4000-8000-000000000002" -> null
+      - input            = "ash" -> null
+      - output           = "ash" -> null
+      - triggers_replace = "ash" -> null
+    }
+
+  # terraform_data.lantern[1] will be destroyed
+  # (because resource does not use count)
+  - resource "terraform_data" "lantern" {
+      - id               = "aaaaaaaa-0000-4000-8000-000000000001" -> null
+      - input            = "birch" -> null
+      - output           = "birch" -> null
+      - triggers_replace = "birch" -> null
+    }
+
+  # terraform_data.lantern["ash"] will be created
+  + resource "terraform_data" "lantern" {
+      + id               = (known after apply)
+      + input            = "ash"
+      + output           = (known after apply)
+      + triggers_replace = "ash"
+    }
+
+  # terraform_data.lantern["birch"] will be created
+  + resource "terraform_data" "lantern" {
+      + id               = (known after apply)
+      + input            = "birch"
+      + output           = (known after apply)
+      + triggers_replace = "birch"
+    }
+
+Plan: 2 to add, 0 to change, 2 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Note: You didn't use the -out option to save this plan, so Terraform can't
+guarantee to take exactly these actions if you run "terraform apply" now.
+[exit 0]
+
+$ terraform plan
+terraform_data.bridge[0]: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000003]
+
+Terraform will perform the following actions:
+
+  # terraform_data.bridge has moved to terraform_data.bridge[0]
+    resource "terraform_data" "bridge" {
+        id     = "aaaaaaaa-0000-4000-8000-000000000003"
+        # (2 unchanged attributes hidden)
+    }
+
+Plan: 0 to add, 0 to change, 0 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Note: You didn't use the -out option to save this plan, so Terraform can't
+guarantee to take exactly these actions if you run "terraform apply" now.
+[exit 0]
+

@@ -1,0 +1,10 @@
+$ terraform validate
+
+Error: Call to unknown function
+
+  on main.tf line 2, in resource "terraform_data" "a":
+   2:   input = shout("hey")
+
+There is no function named "shout". Did you mean "sort"?
+[exit 1]
+

@@ -1,0 +1,11 @@
+$ terraform validate
+
+Error: Unsupported attribute
+
+  on main.tf line 6, in output "x":
+   6:   value = terraform_data.bridge.length
+
+This object has no argument, nested block, or exported attribute named
+"length".
+[exit 1]
+

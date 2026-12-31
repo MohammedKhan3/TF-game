@@ -1,0 +1,37 @@
+{
+  "title": "destroy with approval, then again with nothing left",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply",
+        "-auto-approve"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "destroy"
+      ],
+      "stdin": "yes\n",
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "destroy"
+      ],
+      "stdin": "yes\n",
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

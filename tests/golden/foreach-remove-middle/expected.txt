@@ -1,0 +1,28 @@
+$ terraform plan
+terraform_data.lantern["birch"]: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000001]
+terraform_data.lantern["ash"]: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000002]
+terraform_data.lantern["cedar"]: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000003]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  - destroy
+
+Terraform will perform the following actions:
+
+  # terraform_data.lantern["birch"] will be destroyed
+  # (because key ["birch"] is not in for_each map)
+  - resource "terraform_data" "lantern" {
+      - id               = "aaaaaaaa-0000-4000-8000-000000000001" -> null
+      - input            = "birch" -> null
+      - output           = "birch" -> null
+      - triggers_replace = "birch" -> null
+    }
+
+Plan: 0 to add, 0 to change, 1 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Note: You didn't use the -out option to save this plan, so Terraform can't
+guarantee to take exactly these actions if you run "terraform apply" now.
+[exit 0]
+

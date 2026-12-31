@@ -1,0 +1,46 @@
+{
+  "title": "renaming a block without, then with, a moved block",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "phase": "before",
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply",
+        "-auto-approve"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "phase": "nomove",
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "phase": "main",
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply",
+        "-auto-approve"
+      ],
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

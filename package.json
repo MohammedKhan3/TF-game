@@ -1,0 +1,14 @@
+{
+  "name": "terraform-the-lost-infrastructure",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A browser mystery adventure that teaches Terraform by letting you rebuild a world with it.",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/unit/*.test.mjs",
+    "test:browser": "node tests/browser/run.mjs",
+    "test:all": "npm test && npm run test:browser"
+  }
+}

@@ -1,0 +1,17 @@
+$ terraform plan -var=span=4
+
+Planning failed. Terraform encountered an error while generating this plan.
+
+
+Error: Invalid value for variable
+
+  on main.tf line 1:
+   1: variable "span" {
+    ├────────────────
+    │ var.span is 4
+
+The chasm is 6 metres wide; a shorter bridge would not reach.
+
+This was checked by the validation rule at main.tf:4,3-13.
+[exit 1]
+

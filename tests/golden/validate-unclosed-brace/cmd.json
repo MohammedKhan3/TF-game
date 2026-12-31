@@ -1,0 +1,20 @@
+{
+  "title": "syntax error: unclosed block; init and validate both refuse",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "validate"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "init"
+      ],
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

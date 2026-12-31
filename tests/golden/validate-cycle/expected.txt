@@ -1,0 +1,24 @@
+$ terraform validate
+
+Error: Cycle:
+  terraform_data.a
+  terraform_data.b
+[exit 1]
+
+$ terraform validate
+Success! The configuration is valid.
+[exit 0]
+
+$ terraform plan
+
+Planning failed. Terraform encountered an error while generating this plan.
+
+
+Error: Self-referential block
+
+  on main.tf line 2, in resource "terraform_data" "a":
+   2:   input = terraform_data.a.id
+
+Configuration for terraform_data.a may not refer to itself.
+[exit 1]
+

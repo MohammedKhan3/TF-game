@@ -1,0 +1,75 @@
+$ terraform plan
+
+Error: Error acquiring the state lock
+
+Error message: HTTP remote state already locked:
+ID=aaaaaaaa-0000-4000-8000-000000000001
+Lock Info:
+  ID:        aaaaaaaa-0000-4000-8000-000000000001
+  Path:      
+  Operation: OperationTypeApply
+  Who:       player@slate
+  Version:   1.17.3
+  Created:   2026-01-01 00:00:00.000000000 +0000 UTC
+  Info:      
+
+
+Terraform acquires a state lock to protect the state from being written
+by multiple users at the same time. Please resolve the issue above and try
+again. For most commands, you can disable locking with the "-lock=false"
+flag, but this is not recommended.
+[exit 1]
+
+$ terraform force-unlock $LOCK_ID
+Do you really want to force-unlock?
+  Terraform will remove the lock on the remote state.
+  This will allow local Terraform commands to modify this state, even though it
+  may still be in use. Only 'yes' will be accepted to confirm.
+
+  Enter a value: 
+force-unlock cancelled.
+[exit 1]
+
+$ terraform force-unlock $LOCK_ID
+Do you really want to force-unlock?
+  Terraform will remove the lock on the remote state.
+  This will allow local Terraform commands to modify this state, even though it
+  may still be in use. Only 'yes' will be accepted to confirm.
+
+  Enter a value: 
+Terraform state has been successfully unlocked!
+
+The state has been unlocked, and Terraform commands should now be able to
+obtain a new lock on the remote state.
+[exit 0]
+
+$ terraform plan
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # terraform_data.bridge will be created
+  + resource "terraform_data" "bridge" {
+      + id     = (known after apply)
+      + input  = "oak planks"
+      + output = (known after apply)
+    }
+
+Plan: 1 to add, 0 to change, 0 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Note: You didn't use the -out option to save this plan, so Terraform can't
+guarantee to take exactly these actions if you run "terraform apply" now.
+[exit 0]
+
+$ terraform force-unlock -force $LOCK_ID
+Terraform state has been successfully unlocked!
+
+The state has been unlocked, and Terraform commands should now be able to
+obtain a new lock on the remote state.
+[exit 0]
+

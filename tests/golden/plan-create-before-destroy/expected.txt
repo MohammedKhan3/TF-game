@@ -1,0 +1,47 @@
+$ terraform plan
+terraform_data.bridge: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000001]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
++/- create replacement and then destroy
+
+Terraform will perform the following actions:
+
+  # terraform_data.bridge must be replaced
++/- resource "terraform_data" "bridge" {
+      ~ id               = "aaaaaaaa-0000-4000-8000-000000000001" -> (known after apply)
+      ~ triggers_replace = "span-4" -> "span-6"
+    }
+
+Plan: 1 to add, 0 to change, 1 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Note: You didn't use the -out option to save this plan, so Terraform can't
+guarantee to take exactly these actions if you run "terraform apply" now.
+[exit 0]
+
+$ terraform apply -auto-approve
+terraform_data.bridge: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000001]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
++/- create replacement and then destroy
+
+Terraform will perform the following actions:
+
+  # terraform_data.bridge must be replaced
++/- resource "terraform_data" "bridge" {
+      ~ id               = "aaaaaaaa-0000-4000-8000-000000000001" -> (known after apply)
+      ~ triggers_replace = "span-4" -> "span-6"
+    }
+
+Plan: 1 to add, 0 to change, 1 to destroy.
+terraform_data.bridge: Creating...
+terraform_data.bridge: Creation complete after 0s [id=aaaaaaaa-0000-4000-8000-000000000002]
+terraform_data.bridge (deposed object 0a1b2c3d): Destroying... [id=aaaaaaaa-0000-4000-8000-000000000001]
+terraform_data.bridge: Destruction complete after 0s
+
+Apply complete! Resources: 1 added, 0 changed, 1 destroyed.
+[exit 0]
+

@@ -1,0 +1,58 @@
+$ terraform apply -auto-approve
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # terraform_data.seal will be created
+  + resource "terraform_data" "seal" {
+      + id     = (known after apply)
+      + input  = (sensitive value)
+      + output = (known after apply)
+    }
+
+Plan: 1 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + rune = (sensitive value)
+terraform_data.seal: Creating...
+terraform_data.seal: Creation complete after 0s [id=aaaaaaaa-0000-4000-8000-000000000001]
+
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+rune = <sensitive>
+[exit 0]
+
+$ terraform output
+rune = <sensitive>
+[exit 0]
+
+$ terraform output rune
+"ember"
+[exit 0]
+
+$ terraform output -raw rune
+ember
+[exit 0]
+
+$ terraform plan
+
+Error: Output refers to sensitive values
+
+  on main.tf line 6:
+   6: output "rune" {
+
+To reduce the risk of accidentally exporting sensitive data that was intended
+to be only internal, Terraform requires that any root module output
+containing sensitive data be explicitly marked as sensitive, to confirm your
+intent.
+
+If you do intend to export this data, annotate the output value as sensitive
+by adding the following argument:
+    sensitive = true
+[exit 1]
+

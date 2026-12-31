@@ -1,0 +1,55 @@
+{
+  "title": "remote (http) state locked; force-unlock cancelled, then confirmed, then with -force",
+  "terraform": "1.17.3",
+  "lockHeldBy": "a killed apply",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "force-unlock",
+        "$LOCK_ID"
+      ],
+      "stdin": "no\n",
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "force-unlock",
+        "$LOCK_ID"
+      ],
+      "stdin": "yes\n",
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "force-unlock",
+        "-force",
+        "$LOCK_ID"
+      ],
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

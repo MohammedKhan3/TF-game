@@ -1,0 +1,13 @@
+{
+  "title": "init installs a local module",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

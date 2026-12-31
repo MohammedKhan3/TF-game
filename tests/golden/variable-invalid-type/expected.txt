@@ -1,0 +1,28 @@
+$ terraform plan -var=material=oak -var=span=wide
+
+Planning failed. Terraform encountered an error while generating this plan.
+
+
+Error: Invalid value for input variable
+
+  on main.tf line 1:
+   1: variable "span" {
+
+Unsuitable value for var.span set using -var="span=...": a number is
+required.
+[exit 1]
+
+$ terraform plan
+
+Planning failed. Terraform encountered an error while generating this plan.
+
+
+Error: Invalid value for input variable
+
+  on terraform.tfvars line 2:
+   2: span     = "wide"
+
+The given value is not suitable for var.span declared at main.tf:1,1-16: a
+number is required.
+[exit 1]
+

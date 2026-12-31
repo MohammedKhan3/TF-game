@@ -1,0 +1,65 @@
+{
+  "title": "state list with count, for_each and module; state show; bad address",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply",
+        "-auto-approve"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "state",
+        "list"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "state",
+        "list",
+        "module.tower"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "state",
+        "show",
+        "terraform_data.gate"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "state",
+        "show",
+        "terraform_data.bell[\"north\"]"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "state",
+        "show",
+        "terraform_data.nope"
+      ],
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+$ terraform validate
+
+Error: Invalid for_each argument
+
+  on main.tf line 2, in resource "terraform_data" "lantern":
+   2:   for_each = ["ash", "birch"]
+
+The given "for_each" argument value is unsuitable: the "for_each" argument
+must be a map, or set of strings, and you have provided a value of type
+tuple.
+[exit 1]
+
+$ terraform plan
+
+Error: Invalid for_each argument
+
+  on main.tf line 2, in resource "terraform_data" "lantern":
+   2:   for_each = ["ash", "birch"]
+
+The given "for_each" argument value is unsuitable: the "for_each" argument
+must be a map, or set of strings, and you have provided a value of type
+tuple.
+[exit 1]
+

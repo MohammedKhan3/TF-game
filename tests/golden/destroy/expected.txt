@@ -1,0 +1,51 @@
+$ terraform destroy
+terraform_data.beacon: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000001]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  - destroy
+
+Terraform will perform the following actions:
+
+  # terraform_data.beacon will be destroyed
+  - resource "terraform_data" "beacon" {
+      - id     = "aaaaaaaa-0000-4000-8000-000000000001" -> null
+      - input  = "north" -> null
+      - output = "north" -> null
+    }
+
+Plan: 0 to add, 0 to change, 1 to destroy.
+
+Changes to Outputs:
+  - beacon_name = "north" -> null
+  - heights     = [
+      - 3,
+      - 5,
+      - 8,
+    ] -> null
+  - tags        = {
+      - colour = "amber"
+      - lit    = true
+    } -> null
+
+Do you really want to destroy all resources?
+  Terraform will destroy all your managed infrastructure, as shown above.
+  There is no undo. Only 'yes' will be accepted to confirm.
+
+  Enter a value: 
+terraform_data.beacon: Destroying... [id=aaaaaaaa-0000-4000-8000-000000000001]
+terraform_data.beacon: Destruction complete after 0s
+
+Destroy complete! Resources: 1 destroyed.
+[exit 0]
+
+$ terraform destroy
+
+No changes. No objects need to be destroyed.
+
+Either you have not created any objects yet or the existing objects were
+already deleted outside of Terraform.
+
+Destroy complete! Resources: 0 destroyed.
+[exit 0]
+

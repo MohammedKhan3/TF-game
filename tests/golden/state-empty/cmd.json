@@ -1,0 +1,28 @@
+{
+  "title": "state commands with no state",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "state",
+        "list"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "show"
+      ],
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

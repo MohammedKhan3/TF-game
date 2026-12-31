@@ -1,0 +1,40 @@
+$ terraform state list
+terraform_data.bell["north"]
+terraform_data.bell["south"]
+terraform_data.gate
+terraform_data.lamp[0]
+terraform_data.lamp[1]
+module.tower.terraform_data.floor[0]
+[exit 0]
+
+$ terraform state list module.tower
+module.tower.terraform_data.floor[0]
+[exit 0]
+
+$ terraform state show terraform_data.gate
+# terraform_data.gate:
+resource "terraform_data" "gate" {
+    id     = "aaaaaaaa-0000-4000-8000-000000000001"
+    input  = "iron"
+    output = "iron"
+}
+[exit 0]
+
+$ terraform state show 'terraform_data.bell["north"]'
+# terraform_data.bell["north"]:
+resource "terraform_data" "bell" {
+    id     = "aaaaaaaa-0000-4000-8000-000000000002"
+    input  = "north"
+    output = "north"
+}
+[exit 0]
+
+$ terraform state show terraform_data.nope
+
+Error: No instance found for the given address!
+
+This command requires that the address references one specific instance.
+To view the available instances, use "terraform state list". Please modify
+the address to reference a specific instance.
+[exit 1]
+

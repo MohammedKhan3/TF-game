@@ -1,0 +1,22 @@
+$ terraform validate
+
+Error: Reference to undeclared input variable
+
+  on main.tf line 2, in resource "terraform_data" "lamp":
+   2:   input = var.colour
+
+An input variable with the name "colour" has not been declared. This variable
+can be declared with a variable "colour" {} block.
+[exit 1]
+
+$ terraform validate
+
+Error: Reference to undeclared input variable
+
+  on main.tf line 6, in resource "terraform_data" "lamp":
+   6:   input = var.colour
+
+An input variable with the name "colour" has not been declared. Did you mean
+"color"?
+[exit 1]
+

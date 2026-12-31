@@ -1,0 +1,53 @@
+$ terraform init
+Initializing the backend...
+
+
+Error: Terraform encountered problems during initialisation, including problems
+with the configuration, described below.
+
+The Terraform configuration must be valid before initialization so that
+Terraform can determine which modules and providers need to be installed.
+
+
+Error: Invalid combination of "count" and "for_each"
+
+  on main.tf line 3, in resource "terraform_data" "a":
+   3:   for_each = toset(["x"])
+
+The "count" and "for_each" meta-arguments are mutually-exclusive, only one
+should be used to be explicit about the number of resources to be created.
+
+Error: Invalid combination of "count" and "for_each"
+
+  on main.tf line 3, in resource "terraform_data" "a":
+   3:   for_each = toset(["x"])
+
+The "count" and "for_each" meta-arguments are mutually-exclusive, only one
+should be used to be explicit about the number of resources to be created.
+[exit 1]
+
+$ terraform validate
+
+Error: Invalid combination of "count" and "for_each"
+
+  on main.tf line 3, in resource "terraform_data" "a":
+   3:   for_each = toset(["x"])
+
+The "count" and "for_each" meta-arguments are mutually-exclusive, only one
+should be used to be explicit about the number of resources to be created.
+[exit 1]
+
+$ terraform validate
+
+Error: Missing resource instance key
+
+  on main.tf line 6, in output "id":
+   6:   value = terraform_data.a.id
+
+Because terraform_data.a has "count" set, its attributes must be accessed on
+specific instances.
+
+For example, to correlate with indices of a referring resource, use:
+    terraform_data.a[count.index]
+[exit 1]
+

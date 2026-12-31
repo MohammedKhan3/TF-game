@@ -1,0 +1,253 @@
+// init, providers, backends, locks, variables, modules, state commands, outputs and persistence.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { acts, applied, attrsOf, Backend, Cloud, edit, HEADER, lock, ok, registry, text, workspace, Workspace } from './fixtures/registry.mjs'
+
+const LAMP = 'resource "slate_lamp" "a" {}\n'
+const LOCKFILE = '.terraform.lock.hcl'
+const summary = r => r.diagnostics[0]?.summary
+
+test('init selects provider versions and honours the lock file', () => {
+  const ws = workspace(LAMP)
+  assert.equal(summary(ws.run('terraform plan')), 'Inconsistent dependency lock file')
+  const r = ok(ws, 'terraform init')
+  assert.match(text(r), /Finding slate-co\/slate versions matching "~> 2\.0"/)
+  assert.match(text(r), /Installed slate-co\/slate v2\.1\.0/)
+  assert.match(ws.files[LOCKFILE], /version\s+= "2\.1\.0"/)
+  assert.match(text(ok(ws, 'terraform init')), /Reusing previous version of slate-co\/slate from the dependency lock file/)
+  edit(ws, LAMP, HEADER.replace('~> 2.0', '~> 1.0'))
+  assert.equal(ws.run('terraform plan').ok, false)
+  assert.match(text(ws.run('terraform init')), /must use terraform[\s│]+init -upgrade/)
+  assert.match(text(ok(ws, 'terraform init -upgrade')), /Installed slate-co\/slate v1\.4\.0/)
+  edit(ws, LAMP, HEADER.replace('~> 2.0', '>= 9.0'))
+  assert.match(text(ws.run('terraform init -upgrade')), /no available releases match the given constraints/)
+  edit(ws, LAMP, HEADER.replace('slate-co/slate', 'slate-co/slat'))
+  assert.match(text(ws.run('terraform init')), /does not have a[\s│]+provider named/)
+})
+test('required_version is checked', () => {
+  const ws = workspace('', { files: { 'v.tf': 'terraform {\n  required_version = ">= 99.0"\n}\n' } })
+  assert.equal(summary(ws.run('terraform init')), 'Unsupported Terraform Core version')
+})
+test('provider configuration: missing argument and aliases', () => {
+  const ws = workspace(LAMP, { header: HEADER.replace('  region = "north"\n', '') })
+  ok(ws, 'terraform init')
+  assert.equal(summary(ws.run('terraform validate')), 'Missing required argument')
+  const src = 'provider "slate" {\n  alias  = "south"\n  region = "south"\n}\nresource "slate_relay" "s" {\n  provider  = slate.south\n  frequency = 1\n}\n'
+  assert.equal(attrsOf(applied(src), 'slate_relay.s').region, 'south')
+})
+
+const s3 = (key, extra = 'use_lockfile = true') => `terraform {\n  backend "s3" {\n    bucket = "vault"\n    key    = "${key}"\n    region = "north"\n    ${extra}\n  }\n}\n`
+test('two workspaces share remote state; migration asks first', () => {
+  const shared = { backends: new Map(), cloud: new Cloud() }
+  const a = applied(LAMP, shared)
+  a.setFile('backend.tf', s3('gate'))
+  assert.match(summary(a.run('terraform plan')), /Backend initialization required/)
+  assert.equal(a.run('terraform init').prompt.kind, 'migrate')
+  assert.equal(a.answer('yes').migrated, true)
+  assert.ok(shared.backends.get('s3://vault/gate').state)
+  const b = workspace(LAMP, { ...shared, who: 'mira@slate', files: { 'backend.tf': s3('gate') } })
+  ok(b, 'terraform init')
+  assert.equal(text(b.run('terraform state list')), 'slate_lamp.a')
+  assert.deepEqual(acts(b.run('terraform plan')), [])
+  edit(b, LAMP.replace('{}', '{\n  color = "red"\n}'))
+  ok(b, 'terraform apply -auto-approve')
+  assert.equal(attrsOf(a, 'slate_lamp.a').color, 'red')
+  a.setFile('backend.tf', s3('other'))
+  assert.equal(summary(a.run('terraform init')), 'Backend configuration changed')
+  ok(a, 'terraform init -reconfigure')
+  assert.equal(a.state.resources.length, 0)
+})
+test('state lock: refused, bypassed, released with force-unlock', () => {
+  const backends = new Map([['s3://vault/gate', new Backend({ path: 'vault/gate', lock: lock() })]])
+  const ws = workspace(LAMP, { backends, files: { 'backend.tf': s3('gate') } })
+  ok(ws, 'terraform init')
+  const r = ws.run('terraform apply')
+  assert.equal(summary(r), 'Error acquiring the state lock')
+  assert.match(text(r), /ID:\s+11111111-2222-3333-4444-555555555555/)
+  assert.match(text(r), /Who:\s+wren@relay-7/)
+  assert.ok(ws.run('terraform plan -lock=false').ok)
+  ws.run('terraform force-unlock wrong')
+  assert.match(text(ws.answer('yes')), /Failed to unlock state/)
+  assert.equal(ws.run(`terraform force-unlock ${lock().ID}`).prompt.kind, 'unlock')
+  assert.equal(ws.answer('no').ok, false)
+  assert.ok(backends.get('s3://vault/gate').lock)
+  ws.run(`terraform force-unlock ${lock().ID}`)
+  assert.match(text(ws.answer('yes')), /successfully unlocked!/)
+  ok(ws, 'terraform apply -auto-approve')
+  assert.equal(backends.get('s3://vault/gate').lock, null)
+})
+test('a waiting apply holds the lock until it is answered or abandoned', () => {
+  const shared = { backends: new Map(), cloud: new Cloud(), files: { 'backend.tf': s3('gate') } }
+  const a = workspace(LAMP, shared)
+  const b = workspace(LAMP, { ...shared, who: 'mira@slate' })
+  ok(a, 'terraform init')
+  ok(b, 'terraform init')
+  a.run('terraform apply')
+  const r = b.run('terraform plan')
+  assert.equal(summary(r), 'Error acquiring the state lock')
+  assert.match(text(r), /Who:\s+player@slate/)
+  a.abandon()
+  assert.ok(b.run('terraform plan').ok)
+  const open = { ...shared, files: { 'backend.tf': s3('free', '') } }
+  const c = workspace(LAMP, open)
+  const d = workspace(LAMP, open)
+  ok(c, 'terraform init')
+  ok(d, 'terraform init')
+  c.run('terraform apply')
+  assert.ok(d.run('terraform plan').ok, 'without use_lockfile nothing protects the state')
+})
+test('backend problems', () => {
+  const init = (be, opts) => workspace(LAMP, { files: { 'backend.tf': be }, ...opts }).run('terraform init')
+  assert.equal(summary(init(s3('k').replace('"s3"', '"s4"'))), 'Unsupported backend type')
+  assert.match(text(init(s3('k'), { buckets: ['elsewhere'] })), /S3 bucket "vault" does not exist/)
+  assert.equal(init(s3('k').replace(/ +key.*\n/, '')).ok, false)
+  assert.ok(workspace(LAMP, { files: { 'backend.tf': s3('k').replace(/ +key.*\n/, '') } }).run('terraform init -backend-config=key=late').ok)
+})
+
+const VARS = 'variable "color" {\n  type = string\n  validation {\n    condition     = var.color != "void"\n    error_message = "Void is not a color."\n  }\n}\nvariable "secret" {\n  default   = "hush"\n  sensitive = true\n}\nresource "slate_lamp" "a" {\n  color = var.color\n  power = var.secret\n}\n'
+test('variables: prompt, precedence, validation, sensitivity', () => {
+  const ws = workspace(VARS)
+  ok(ws, 'terraform init')
+  const color = (cmd = 'terraform plan') => ws.run(cmd).plan?.actions[0].after.color
+  const p = ws.run('terraform plan')
+  assert.deepEqual([p.prompt.kind, p.prompt.message], ['variable', 'var.color'])
+  const r = ws.answer('teal')
+  assert.equal(r.plan.actions[0].after.color, 'teal')
+  assert.match(text(r), /power = \(sensitive value\)/)
+  assert.doesNotMatch(text(r), /hush/)
+  ws.env.TF_VAR_color = 'env'
+  assert.equal(color(), 'env')
+  ws.setFile('terraform.tfvars', 'color = "tfvars"\n')
+  assert.equal(color(), 'tfvars')
+  ws.setFile('x.auto.tfvars', 'color = "auto"\n')
+  assert.equal(color(), 'auto')
+  ws.setFile('my.tfvars', 'color = "file"\n')
+  assert.equal(color('terraform plan -var-file=my.tfvars'), 'file')
+  assert.equal(color('terraform plan -var-file=my.tfvars -var color=cli'), 'cli')
+  assert.equal(color("terraform plan -var 'color=deep red'"), 'deep red')
+  const bad = ws.run('terraform plan -var color=void')
+  assert.equal(summary(bad), 'Invalid value for variable')
+  assert.match(text(bad), /Void is not a color\./)
+  assert.equal(summary(ws.run('terraform plan -var nope=1')), 'Value for undeclared variable')
+})
+test('sensitive outputs must be marked and are hidden', () => {
+  const src = s => `${VARS}output "s" {\n  value = var.secret\n${s}}\n`
+  const ws = workspace(src(''), { files: { 'terraform.tfvars': 'color = "red"\n' } })
+  ok(ws, 'terraform init')
+  assert.equal(summary(ws.run('terraform plan')), 'Output refers to sensitive values')
+  edit(ws, src('  sensitive = true\n'))
+  assert.match(text(ok(ws, 'terraform apply -auto-approve')), /s = <sensitive>/)
+  assert.equal(text(ws.run('terraform output -raw s')), 'hush')
+})
+test('output command', () => {
+  const ws = applied('output "n" {\n  value = 3\n}\noutput "l" {\n  value = ["a", "b"]\n}\n')
+  const r = ws.run('terraform output')
+  assert.deepEqual(r.outputs, { l: ['a', 'b'], n: 3 })
+  assert.equal(JSON.parse(text(ws.run('terraform output -json'))).n.value, 3)
+  assert.deepEqual(JSON.parse(text(ws.run('terraform output -json l'))), ['a', 'b'])
+  assert.equal(text(ws.run('terraform output -raw n')), '3')
+  assert.equal(summary(ws.run('terraform output -raw l')), 'Unsupported value for raw output')
+  assert.equal(summary(ws.run('terraform output nope')), 'Output "nope" not found')
+})
+
+const CHILD = 'terraform {\n  required_providers {\n    slate = {\n      source = "slate-co/slate"\n    }\n  }\n}\nvariable "color" {\n  type = string\n}\nresource "slate_lamp" "this" {\n  color = var.color\n}\noutput "id" {\n  value = slate_lamp.this.id\n}\n'
+const mod = body => `module "lamp" {\n  source = "./lamp"\n${body}}\n`
+test('modules: install, inputs, outputs, for_each', () => {
+  const ws = workspace('', { files: { 'lamp/main.tf': CHILD } })
+  ok(ws, 'terraform init')
+  edit(ws, `${mod('  color = "red"\n')}output "id" {\n  value = module.lamp.id\n}\n`)
+  assert.equal(summary(ws.run('terraform plan')), 'Module not installed')
+  assert.match(text(ok(ws, 'terraform init')), /- lamp in lamp/)
+  assert.match(ok(ws, 'terraform apply -auto-approve').outputs.id, /^lmp-/)
+  assert.equal(text(ws.run('terraform state list')), 'module.lamp.slate_lamp.this')
+  edit(ws, mod('  for_each = toset(["n", "s"])\n  color    = each.key\n'))
+  assert.deepEqual(acts(ws.run('terraform plan')), ['module.lamp.slate_lamp.this:delete', 'module.lamp["n"].slate_lamp.this:create', 'module.lamp["s"].slate_lamp.this:create'])
+  edit(ws, mod(''))
+  assert.equal(summary(ws.run('terraform validate')), 'Missing required argument')
+  edit(ws, mod('  color = "red"\n  colour = 1\n'))
+  assert.equal(summary(ws.run('terraform validate')), 'Unsupported argument')
+  edit(ws, mod('').replace('./lamp', './nowhere'))
+  assert.equal(ws.run('terraform init').ok, false)
+})
+
+test('state list, show, mv, rm, pull and show', () => {
+  const ws = applied('resource "slate_lamp" "a" {}\nresource "slate_lamp" "b" {\n  count = 2\n}\nresource "slate_relay" "r" {\n  frequency = 1\n  secret = "abc"\n}\n')
+  assert.deepEqual(text(ws.run('terraform state list')).split('\n'), ['slate_lamp.a', 'slate_lamp.b[0]', 'slate_lamp.b[1]', 'slate_relay.r'])
+  assert.deepEqual(text(ws.run('terraform state list slate_lamp.b')).split('\n'), ['slate_lamp.b[0]', 'slate_lamp.b[1]'])
+  const show = text(ws.run('terraform state show slate_relay.r'))
+  assert.match(show, /secret\s+= \(sensitive value\)/)
+  assert.match(show, /frequency = 1/)
+  assert.equal(ws.run('terraform state show slate_lamp.zz').ok, false)
+  const { serial } = ws.state
+  assert.match(text(ok(ws, 'terraform state mv slate_lamp.a slate_lamp.c')), /Move "slate_lamp\.a" to "slate_lamp\.c"\nSuccessfully moved 1 object/)
+  assert.equal(ws.state.serial, serial + 1)
+  assert.match(text(ok(ws, "terraform state rm 'slate_lamp.b[0]'")), /Removed slate_lamp\.b\[0\]/)
+  assert.equal(ws.cloud.list('slate_lamp').length, 3, 'rm only forgets')
+  assert.equal(ws.run('terraform state rm slate_lamp.zz').ok, false)
+  assert.deepEqual(JSON.parse(text(ws.run('terraform state pull'))), JSON.parse(JSON.stringify(ws.state)))
+  assert.match(text(ws.run('terraform show')), /# slate_lamp\.c:\nresource "slate_lamp" "c" \{/)
+  assert.equal(JSON.parse(text(ws.run('terraform show -json'))).terraform_version, '1.17.3')
+})
+test('version, providers, graph, refresh, help and unknown commands', () => {
+  const ws = applied('resource "slate_relay" "r" {\n  frequency = 1\n}\nresource "slate_lamp" "l" {\n  power = slate_relay.r.signal\n}\n')
+  assert.match(text(ws.run('terraform version')), /^Terraform v1\.17\.3\non linux_amd64\n\+ provider registry\.terraform\.io\/slate-co\/slate v2\.1\.0/)
+  assert.match(text(ws.run('terraform providers')), /provider\[registry\.terraform\.io\/slate-co\/slate\] ~> 2\.0/)
+  assert.match(text(ws.run('terraform graph')), /"slate_lamp\.l" -> "slate_relay\.r";/)
+  assert.match(text(ws.run('terraform refresh')), /Refreshing state/)
+  assert.match(text(ws.run('terraform -help')), /Usage: terraform/)
+  assert.match(text(ws.run('terraform plan -help')), /Usage: terraform \[global options\] plan/)
+  const r = ws.run('terraform aply')
+  assert.deepEqual([r.ok, r.exitCode], [false, 1])
+  assert.match(text(r), /Terraform has no command named "aply"\. Did you mean "apply"\?/)
+  assert.match(text(ws.run('terraform plan -nope')), /flag provided but not defined: -nope/)
+  assert.match(text(ws.run('terraform console slate_relay.r.frequency + 1')), /^2$/)
+})
+test('graph() returns nodes and edges, also for broken files', () => {
+  const ws = workspace('resource "slate_relay" "r" {\n  frequency = 1\n}\nresource "slate_lamp" "l" {\n  power = slate_relay.r.signal\n}\n')
+  const g = ws.graph()
+  assert.ok(g.nodes.some(n => n.id === 'slate_lamp.l' && n.kind === 'resource'))
+  assert.ok(g.edges.some(e => e.from === 'slate_lamp.l' && e.to === 'slate_relay.r'))
+  ws.setFile('broken.tf', 'resource "x" {')
+  assert.ok(ws.graph().diagnostics.length > 0)
+})
+
+test('serialization round trip through JSON', () => {
+  const backends = new Map()
+  const src = 'resource "slate_relay" "r" {\n  frequency = 1\n}\n'
+  const ws = applied(src, { backends, files: { 'backend.tf': s3('gate') } })
+  edit(ws, src.replace('1', '2'))
+  ok(ws, 'terraform plan -out=p')
+  const json = x => JSON.parse(JSON.stringify(x))
+  const cloud = Cloud.restore(json(ws.cloud.serialize()))
+  const back = new Map([...backends].map(([k, b]) => [k, Backend.restore(json(b.serialize()))]))
+  const copy = Workspace.restore(json(ws.serialize()), { registry, cloud, backends: back })
+  assert.deepEqual(copy.state, ws.state)
+  assert.deepEqual(copy.serialize(), ws.serialize())
+  assert.equal(text(copy.run('terraform apply p')), text(ws.run('terraform apply p')))
+  assert.deepEqual(cloud.serialize(), ws.cloud.serialize())
+})
+test('a transient lock is not saved, a story lock is', () => {
+  const backends = new Map([['s3://vault/gate', new Backend()]])
+  const ws = workspace(LAMP, { backends, files: { 'backend.tf': s3('gate') } })
+  ok(ws, 'terraform init')
+  ws.run('terraform apply')
+  const b = backends.get('s3://vault/gate')
+  assert.ok(b.lock)
+  assert.equal(b.serialize().lock, null)
+  ws.abandon()
+  b.lock = lock()
+  assert.deepEqual(Backend.restore(b.serialize()).lock, lock())
+})
+test('identical input gives identical output', () => {
+  const run = () => { const ws = applied('resource "slate_relay" "r" {\n  frequency = 1\n}\n'); return [ws.state, text(ws.run('terraform plan'))] }
+  assert.deepEqual(run(), run())
+})
+test('the simulator uses no clock, randomness, DOM, timers or packages', () => {
+  const dir = new URL('../../src/tf/', import.meta.url)
+  for (const f of readdirSync(dir)) {
+    const src = readFileSync(new URL(f, dir), 'utf8')
+    assert.doesNotMatch(src, /Date\.now|new Date\(\)|Math\.random|\bdocument\.|\bwindow\.|setTimeout|localStorage/, f)
+    for (const [, from] of src.matchAll(/^(?:import|export) .*from '([^']+)'/gm)) assert.match(from, /^\.\//, f)
+  }
+})

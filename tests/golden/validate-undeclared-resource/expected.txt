@@ -1,0 +1,11 @@
+$ terraform validate
+
+Error: Reference to undeclared resource
+
+  on main.tf line 2, in resource "terraform_data" "lamp":
+   2:   input = terraform_data.bridge.id
+
+A managed resource "terraform_data" "bridge" has not been declared in the
+root module.
+[exit 1]
+

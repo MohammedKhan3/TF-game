@@ -1,0 +1,13 @@
+{
+  "title": "the same address declared twice",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "validate"
+      ],
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

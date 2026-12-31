@@ -1,0 +1,25 @@
+$ terraform plan
+
+Error: Error acquiring the state lock
+
+Error message: resource temporarily unavailable
+Lock Info:
+  ID:        aaaaaaaa-0000-4000-8000-000000000001
+  Path:      terraform.tfstate
+  Operation: OperationTypeApply
+  Who:       player@slate
+  Version:   1.17.3
+  Created:   2026-01-01 00:00:00.000000000 +0000 UTC
+  Info:      
+
+
+Terraform acquires a state lock to protect the state from being written
+by multiple users at the same time. Please resolve the issue above and try
+again. For most commands, you can disable locking with the "-lock=false"
+flag, but this is not recommended.
+[exit 1]
+
+$ terraform force-unlock 00000000-0000-0000-0000-000000000001
+Local state cannot be unlocked by another process
+[exit 1]
+

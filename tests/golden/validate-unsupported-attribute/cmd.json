@@ -1,0 +1,20 @@
+{
+  "title": "reference to an attribute that does not exist",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "validate"
+      ],
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

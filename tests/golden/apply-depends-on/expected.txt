@@ -1,0 +1,83 @@
+$ terraform apply -auto-approve
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # terraform_data.beacon will be created
+  + resource "terraform_data" "beacon" {
+      + id     = (known after apply)
+      + input  = (known after apply)
+      + output = (known after apply)
+    }
+
+  # terraform_data.foundation will be created
+  + resource "terraform_data" "foundation" {
+      + id     = (known after apply)
+      + input  = "stone"
+      + output = (known after apply)
+    }
+
+  # terraform_data.tower will be created
+  + resource "terraform_data" "tower" {
+      + id     = (known after apply)
+      + input  = "tower"
+      + output = (known after apply)
+    }
+
+Plan: 3 to add, 0 to change, 0 to destroy.
+terraform_data.foundation: Creating...
+terraform_data.foundation: Creation complete after 0s [id=aaaaaaaa-0000-4000-8000-000000000001]
+terraform_data.tower: Creating...
+terraform_data.tower: Creation complete after 0s [id=aaaaaaaa-0000-4000-8000-000000000002]
+terraform_data.beacon: Creating...
+terraform_data.beacon: Creation complete after 0s [id=aaaaaaaa-0000-4000-8000-000000000003]
+
+Apply complete! Resources: 3 added, 0 changed, 0 destroyed.
+[exit 0]
+
+$ terraform destroy -auto-approve
+terraform_data.foundation: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000001]
+terraform_data.tower: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000002]
+terraform_data.beacon: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000003]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  - destroy
+
+Terraform will perform the following actions:
+
+  # terraform_data.beacon will be destroyed
+  - resource "terraform_data" "beacon" {
+      - id     = "aaaaaaaa-0000-4000-8000-000000000003" -> null
+      - input  = "aaaaaaaa-0000-4000-8000-000000000002" -> null
+      - output = "aaaaaaaa-0000-4000-8000-000000000002" -> null
+    }
+
+  # terraform_data.foundation will be destroyed
+  - resource "terraform_data" "foundation" {
+      - id     = "aaaaaaaa-0000-4000-8000-000000000001" -> null
+      - input  = "stone" -> null
+      - output = "stone" -> null
+    }
+
+  # terraform_data.tower will be destroyed
+  - resource "terraform_data" "tower" {
+      - id     = "aaaaaaaa-0000-4000-8000-000000000002" -> null
+      - input  = "tower" -> null
+      - output = "tower" -> null
+    }
+
+Plan: 0 to add, 0 to change, 3 to destroy.
+terraform_data.beacon: Destroying... [id=aaaaaaaa-0000-4000-8000-000000000003]
+terraform_data.beacon: Destruction complete after 0s
+terraform_data.tower: Destroying... [id=aaaaaaaa-0000-4000-8000-000000000002]
+terraform_data.tower: Destruction complete after 0s
+terraform_data.foundation: Destroying... [id=aaaaaaaa-0000-4000-8000-000000000001]
+terraform_data.foundation: Destruction complete after 0s
+
+Destroy complete! Resources: 3 destroyed.
+[exit 0]
+

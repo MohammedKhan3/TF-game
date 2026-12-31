@@ -1,0 +1,46 @@
+{
+  "title": "replace: attribute that forces replacement, then -replace",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "phase": "before",
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply",
+        "-auto-approve"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "phase": "main",
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply"
+      ],
+      "stdin": "yes\n",
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan",
+        "-replace=terraform_data.bridge"
+      ],
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

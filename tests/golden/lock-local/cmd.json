@@ -1,0 +1,29 @@
+{
+  "title": "local state locked by a waiting apply; force-unlock cannot help",
+  "terraform": "1.17.3",
+  "lockHeldBy": "an apply waiting for approval",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "force-unlock",
+        "00000000-0000-0000-0000-000000000001"
+      ],
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

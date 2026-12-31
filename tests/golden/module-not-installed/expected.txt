@@ -1,0 +1,22 @@
+$ terraform validate
+
+Error: Module not installed
+
+  on main.tf line 1:
+   1: module "tower" {
+
+This module is not yet installed. Run "terraform init" to install all modules
+required by this configuration.
+[exit 1]
+
+$ terraform plan
+
+Error: Module not installed
+
+  on main.tf line 1:
+   1: module "tower" {
+
+This module is not yet installed. Run "terraform init" to install all modules
+required by this configuration.
+[exit 1]
+

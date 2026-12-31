@@ -1,0 +1,21 @@
+{
+  "title": "init with a remote backend; then plan after changing the backend without init",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "phase": "local",
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

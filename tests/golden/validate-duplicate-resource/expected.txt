@@ -1,0 +1,11 @@
+$ terraform validate
+
+Error: Duplicate resource "terraform_data" configuration
+
+  on main.tf line 5:
+   5: resource "terraform_data" "bridge" {
+
+A terraform_data resource named "bridge" was already declared at
+main.tf:1,1-35. Resource names must be unique per type in each module.
+[exit 1]
+

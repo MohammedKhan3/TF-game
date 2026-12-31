@@ -1,0 +1,29 @@
+{
+  "title": "module added but init not re-run",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "phase": "before",
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "validate"
+      ],
+      "phase": "main",
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

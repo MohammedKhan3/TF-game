@@ -1,0 +1,28 @@
+{
+  "title": "missing required argument (terraform_data has none, so shown on a module call and an output)",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "validate"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "validate"
+      ],
+      "phase": "output",
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "title": "default < TF_VAR_ < terraform.tfvars < auto.tfvars < -var",
+  "terraform": "1.17.3",
+  "env": {
+    "TF_VAR_material": "from environment",
+    "TF_VAR_span": "6"
+  },
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "phase": "auto",
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan",
+        "-var",
+        "material=from -var",
+        "-var=span=9"
+      ],
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

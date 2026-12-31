@@ -1,0 +1,40 @@
+$ terraform apply -auto-approve
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # terraform_data.foundation will be created
+  + resource "terraform_data" "foundation" {
+      + id     = (known after apply)
+      + input  = "sand"
+      + output = (known after apply)
+    }
+
+  # terraform_data.tower will be created
+  + resource "terraform_data" "tower" {
+      + id     = (known after apply)
+      + input  = "tower"
+      + output = (known after apply)
+    }
+
+Plan: 2 to add, 0 to change, 0 to destroy.
+terraform_data.foundation: Creating...
+terraform_data.foundation: Creation complete after 0s [id=aaaaaaaa-0000-4000-8000-000000000001]
+
+Error: Resource precondition failed
+
+  on main.tf line 10, in resource "terraform_data" "tower":
+  10:       condition     = terraform_data.foundation.output == "stone"
+    ├────────────────
+    │ terraform_data.foundation.output is "sand"
+
+The tower needs a stone foundation.
+[exit 1]
+
+$ terraform state list
+terraform_data.foundation
+[exit 0]
+

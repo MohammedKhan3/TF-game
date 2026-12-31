@@ -1,0 +1,21 @@
+{
+  "title": "anything but yes cancels",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply"
+      ],
+      "stdin": "y\n",
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

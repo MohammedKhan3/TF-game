@@ -1,0 +1,53 @@
+{
+  "title": "sensitive values are redacted, but not by -json/-raw; unmarked output is an error",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply",
+        "-auto-approve"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "output"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "output",
+        "rune"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "output",
+        "-raw",
+        "rune"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "phase": "unmarked",
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

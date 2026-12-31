@@ -1,0 +1,31 @@
+$ terraform validate
+
+Error: Unclosed configuration block
+
+  on main.tf line 1, in resource "terraform_data" "bridge":
+   1: resource "terraform_data" "bridge" {
+
+There is no closing brace for this block before the end of the file. This may
+be caused by incorrect brace nesting elsewhere in this file.
+[exit 1]
+
+$ terraform init
+Initializing the backend...
+
+
+Error: Terraform encountered problems during initialisation, including problems
+with the configuration, described below.
+
+The Terraform configuration must be valid before initialization so that
+Terraform can determine which modules and providers need to be installed.
+
+
+Error: Unclosed configuration block
+
+  on main.tf line 1, in resource "terraform_data" "bridge":
+   1: resource "terraform_data" "bridge" {
+
+There is no closing brace for this block before the end of the file. This may
+be caused by incorrect brace nesting elsewhere in this file.
+[exit 1]
+

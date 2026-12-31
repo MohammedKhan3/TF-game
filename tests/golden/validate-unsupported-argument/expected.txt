@@ -1,0 +1,20 @@
+$ terraform validate
+
+Error: Unsupported argument
+
+  on main.tf line 2, in resource "terraform_data" "bridge":
+   2:   length = 4
+
+An argument named "length" is not expected here.
+[exit 1]
+
+$ terraform validate
+
+Error: Unsupported argument
+
+  on main.tf line 2, in resource "terraform_data" "bridge":
+   2:   inputs = 4
+
+An argument named "inputs" is not expected here. Did you mean "input"?
+[exit 1]
+

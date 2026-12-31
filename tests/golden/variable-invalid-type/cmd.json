@@ -1,0 +1,30 @@
+{
+  "title": "value of the wrong type from -var and from terraform.tfvars",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan",
+        "-var=material=oak",
+        "-var=span=wide"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "phase": "tfvars",
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

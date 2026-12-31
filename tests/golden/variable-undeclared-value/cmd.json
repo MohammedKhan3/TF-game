@@ -1,0 +1,28 @@
+{
+  "title": "values for undeclared variables: tfvars warns, -var is an error",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan"
+      ],
+      "record": true,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan",
+        "-var=colour=amber"
+      ],
+      "record": true,
+      "exit": 1
+    }
+  ]
+}

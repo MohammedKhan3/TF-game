@@ -1,0 +1,29 @@
+{
+  "title": "an apply that fails part-way keeps what succeeded",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "apply",
+        "-auto-approve"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "state",
+        "list"
+      ],
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

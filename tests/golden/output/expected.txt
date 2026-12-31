@@ -1,0 +1,82 @@
+$ terraform output
+beacon_name = "north"
+heights = [
+  3,
+  5,
+  8,
+]
+tags = {
+  "colour" = "amber"
+  "lit" = true
+}
+[exit 0]
+
+$ terraform output beacon_name
+"north"
+[exit 0]
+
+$ terraform output -json
+{
+  "beacon_name": {
+    "sensitive": false,
+    "type": "string",
+    "value": "north"
+  },
+  "heights": {
+    "sensitive": false,
+    "type": [
+      "tuple",
+      [
+        "number",
+        "number",
+        "number"
+      ]
+    ],
+    "value": [
+      3,
+      5,
+      8
+    ]
+  },
+  "tags": {
+    "sensitive": false,
+    "type": [
+      "object",
+      {
+        "colour": "string",
+        "lit": "bool"
+      }
+    ],
+    "value": {
+      "colour": "amber",
+      "lit": true
+    }
+  }
+}
+[exit 0]
+
+$ terraform output -raw beacon_name
+north
+[exit 0]
+
+$ terraform output -raw heights
+
+Error: Unsupported value for raw output
+
+The -raw option only supports strings, numbers, and boolean values, but
+output value "heights" is tuple.
+
+Use the -json option for machine-readable representations of output values
+that have complex types.
+[exit 1]
+
+$ terraform output nope
+
+Error: Output "nope" not found
+
+The output variable requested could not be found in the state file. If you
+recently added this to your configuration, be sure to run `terraform apply`,
+since the state won't be updated with new output variables until that command
+is run.
+[exit 1]
+

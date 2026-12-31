@@ -1,0 +1,21 @@
+{
+  "title": "-target plans a subset and warns",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": false,
+      "exit": 0
+    },
+    {
+      "args": [
+        "plan",
+        "-target=terraform_data.lamp"
+      ],
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

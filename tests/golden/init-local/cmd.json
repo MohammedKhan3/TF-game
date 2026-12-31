@@ -1,0 +1,13 @@
+{
+  "title": "init with the default local backend and only the built-in provider",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": true,
+      "exit": 0
+    }
+  ]
+}

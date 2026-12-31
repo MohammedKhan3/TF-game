@@ -1,0 +1,20 @@
+$ terraform validate
+
+Error: Missing required argument
+
+  on main.tf line 1, in module "tower":
+   1: module "tower" {
+
+The argument "floors" is required, but no definition was found.
+[exit 1]
+
+$ terraform validate
+
+Error: Missing required argument
+
+  on main.tf line 1, in output "empty":
+   1: output "empty" {
+
+The argument "value" is required, but no definition was found.
+[exit 1]
+

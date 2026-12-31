@@ -1,0 +1,37 @@
+$ terraform plan
+terraform_data.lantern[0]: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000001]
+terraform_data.lantern[2]: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000002]
+terraform_data.lantern[1]: Refreshing state... [id=aaaaaaaa-0000-4000-8000-000000000003]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  - destroy
+-/+ destroy and then create replacement
+
+Terraform will perform the following actions:
+
+  # terraform_data.lantern[1] must be replaced
+-/+ resource "terraform_data" "lantern" {
+      ~ id               = "aaaaaaaa-0000-4000-8000-000000000003" -> (known after apply)
+      ~ input            = "birch" -> "cedar"
+      ~ output           = "birch" -> (known after apply)
+      ~ triggers_replace = "birch" -> "cedar"
+    }
+
+  # terraform_data.lantern[2] will be destroyed
+  # (because index [2] is out of range for count)
+  - resource "terraform_data" "lantern" {
+      - id               = "aaaaaaaa-0000-4000-8000-000000000002" -> null
+      - input            = "cedar" -> null
+      - output           = "cedar" -> null
+      - triggers_replace = "cedar" -> null
+    }
+
+Plan: 1 to add, 0 to change, 2 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Note: You didn't use the -out option to save this plan, so Terraform can't
+guarantee to take exactly these actions if you run "terraform apply" now.
+[exit 0]
+

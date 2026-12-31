@@ -1,0 +1,28 @@
+{
+  "title": "count and for_each together; missing instance key; init also refuses some invalid configurations",
+  "terraform": "1.17.3",
+  "steps": [
+    {
+      "args": [
+        "init"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "validate"
+      ],
+      "record": true,
+      "exit": 1
+    },
+    {
+      "args": [
+        "validate"
+      ],
+      "phase": "index",
+      "record": true,
+      "exit": 1
+    }
+  ]
+}
