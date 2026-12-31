@@ -50,7 +50,7 @@ export function walk(L, cloud, { from = L.spawn, want = null, passed = [], done 
     const s = queue.shift()
     for (const m of MACROS) {
       if (m.wind && !w.winds.length) continue
-      Object.assign(p, s, { coyote: s.grounded ? 0.1 : 0, buffer: 0, climbLock: 0, dropThrough: null, dropT: 0, launched: false })
+      Object.assign(p, s, { coyote: s.grounded ? 0.1 : 0, buffer: 0, climbLock: 0, dropThrough: null, dropT: 0, launched: false, left: null })
       if (m.run && s.grounded) p.vx = m.run === LEFT ? -RUN : RUN
       for (let i = 0; i < 420; i++) {
         const c = m.input(i * STEP)

@@ -4,6 +4,9 @@ import { chapterOne, hands } from './journey.mjs'
 /** At the gorge with coat and slate, without the walk. */
 async function atGorge(t, k) { await t.load(); await k.awake(); await t.page.evaluate(() => { const w = window.__game.game.world; w.setFlag('coat'); w.setFlag('slate') }); await t.teleport(37, 20); await t.step(300); await k.settle() }
 
+/** From New Game to the end card. */
+export const journey = t => chapterOne(t)
+
 export default test => {
   test('a new player can play chapter 1 from New Game to its end with keys alone', { limit: 480_000, rate: 1, sharp: true }, t => chapterOne(t))
 

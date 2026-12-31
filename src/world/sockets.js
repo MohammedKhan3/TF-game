@@ -1,6 +1,6 @@
 // Sockets bind the simulated cloud to the level: one socket shows the object of one resource type at one site.
 // A socket has what really stands there (`real`), what a plan promises (`ghost`) and an animation between the two.
-import { TAU, TILE, alpha, backOut, clamp, easeIn, easeOut, glow, line, makeCanvas, mix, rng, rr, smooth } from '../engine/util.js'
+import { TAU, TILE, alpha, backOut, clamp, easeIn, easeOut, glow, line, makeCanvas, mix, rng, smooth } from '../engine/util.js'
 import { HOLO } from '../content/palettes.js'
 import { shapeOf, structureFor } from './structures.js'
 
@@ -216,7 +216,7 @@ export class Socket {
   bounds() { const list = [this.real?.geo.box, this.ghost?.before?.geo.box, this.ghost?.after?.geo.box].filter(Boolean); return list.length ? union(list) : { x: this.def.x - 60, y: this.def.y - 90, w: 120, h: 120 } }
 
   // --- hologram: drawn after the darkness so that it glows
-  drawGhost(g, th, t, zoom, motion = true) {
+  drawGhost(g, th, t, labels, motion = true, faint = 1) {
     const G = this.ghost
     if (!G) return
     const inK = motion ? smooth(G.t / 0.7) : 1
@@ -227,9 +227,9 @@ export class Socket {
     if (kind === 'update') { put(G.before, HOLO.update, { fill: 0.1, outline: 0.5, dash: true }); put(G.after, HOLO.update, { glyph: GLYPH.update }) }
     if (kind === 'replace') { const p = motion ? (t * 0.45) % 1 : 0.6; put(G.before, HOLO.delete, { alpha: p < 0.5 ? 1 : 0.18, hatch: true, glyph: GLYPH.delete }); if (G.after) put(G.after, HOLO.create, { alpha: p < 0.5 ? 0.18 : 1, glyph: GLYPH.replace }) }
     if (kind === 'read') readRing(g, this.def.x, this.def.y - 40, t, motion)
-    this.label(g, G, zoom, inK)
+    this.label(g, G, labels, inK * faint)
   }
-  label(g, G, zoom, k) {
+  label(g, G, labels, k) {
     const b = G.after ?? G.before
     const at = b?.geo.label ?? { x: this.def.x, y: this.def.y - 100 }
     const c = HOLO[G.kind]
@@ -246,33 +246,19 @@ export class Socket {
     // Where many ghosts stand close together a level may ask for the key alone, under the lamp itself (`brief: true`) or to its left or right (-1, 1).
     const brief = this.def.brief && b?.geo.ring && G.address?.match(/\[.+\]$/)?.[0]
     const text = brief ? [`${GLYPH[G.kind]} ${brief}`] : [`${GLYPH[G.kind]} ${G.address ?? this.type}`, ...rows.slice(0, 2)]
-    const s = 1 / Math.min(1, zoom)
     const ring = b?.geo.ring
     const side = Math.sign(+this.def.brief || 0) * (this.def.brief !== true)
     const beside = ring && !brief && this.def.mount !== 'great'
-    g.save()
-    g.globalAlpha *= k
-    g.font = '600 11px ui-monospace, Menlo, Consolas, monospace'
-    const w = Math.max(...text.map(x => g.measureText(x).width)) + 18
-    const h = text.length * 15 + 9
-    // A lamp's ghost is a circle full of marks: its label stands outside.
-    // It stays on the screen: on the other side of the circle if there is no room, and never past an edge.
-    const m = g.getTransform()
-    const [lo, hi] = [(8 - m.e) / m.a + w / 2 * s, (g.canvas.width - 8 - m.e) / m.a - w / 2 * s]
-    const off = beside ? ring.r + (w / 2 + 12) * s : 0
-    const want = beside ? (ring.x + off > hi && ring.x - off > lo ? ring.x - off : ring.x + off) : brief ? ring.x + side * (w / 2 + 16) * s : at.x
-    // Nor over the top edge, or over the quest in the top left corner.
-    const X = Math.max(lo, Math.min(hi, want))
-    const roof = (h + (X * m.a + m.e < g.canvas.width * 0.45 ? 50 : 8)) * s
-    g.translate(X, Math.max(beside ? ring.y + h / 2 * s : brief ? ring.y + (side ? -7 : h + 14) * s : at.y, roof - m.f / m.d))
-    g.scale(s, s)
-    g.fillStyle = 'rgba(5,12,18,.82)'; rr(g, -w / 2, -h, w, h, 3); g.fill()
-    g.strokeStyle = alpha(c, 0.8); g.lineWidth = 1; g.stroke()
-    g.fillStyle = c; g.fillRect(-w / 2, -h, 3, h)
-    g.textAlign = 'left'
-    text.forEach((x, i) => { g.fillStyle = i ? '#dfeaf0' : c; g.fillText(x, -w / 2 + 10, -h + 16 + i * 15) })
-    if (!beside && !brief) { g.strokeStyle = alpha(c, 0.55); g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 12); g.stroke() }
-    g.restore()
+    // A lamp's ghost is a circle full of marks: its label stands outside, on whichever side has room.
+    const want = (w, h) => {
+      const u = h / (text.length * 15 + 9) // world pixels per unit of text
+      if (brief) return [ring.x + side * (w / 2 + 16 * u), ring.y + (side ? -7 * u : h + 14 * u)]
+      if (!beside) return [at.x, at.y]
+      const { x, w: W } = labels.cam.view
+      const off = ring.r + w / 2 + 12 * u
+      return [ring.x + off + w / 2 > x + W && ring.x - off - w / 2 > x ? ring.x - off : ring.x + off, ring.y + h / 2]
+    }
+    labels.add(g, { id: this.id, at: ring ? [ring.x, ring.y] : [at.x, at.y + 12], rows: text, color: c, want, k, stem: !beside && !brief })
     // A ruler, one mark per tile, where length matters.
     const tk = b?.geo.ticks
     if (tk && G.kind !== 'delete') {

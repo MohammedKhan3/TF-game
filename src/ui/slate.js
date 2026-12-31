@@ -1,5 +1,5 @@
 // The slate: file tabs, HCL editor and terminal in the lower part of the screen. DOM only; the simulator is reached through game.exec().
-import { fmt, highlight } from '../tf/index.js'
+import { fmt, highlight, splitLine } from '../tf/index.js'
 import { clamp, makeCanvas, rng } from '../engine/util.js'
 import { clear, focusables, h, icon } from './dom.js'
 
@@ -114,7 +114,7 @@ export class Slate {
     this.gauge.replaceChildren(...['timber', 'oil'].filter(k => store[k] !== undefined && (k === 'timber' || used.oil || this.game.found.some(f => f.id === 'lamp'))).map(k => h('span', { title: `${store[k] - used[k]} of ${store[k]} left` }, `${k} `, h('b', {}, `${used[k]}/${store[k]}`))))
   }
   /** Forgets everything that belongs to the previous level. */
-  reset() { this.file = null; this.marks = {}; this.pending = []; this.scroll = {}; this.greeted = false; this.awaiting = null; this.dot = null; clear(this.out); this.say(''); this.prompt(null); this.el.classList.remove('busy') }
+  reset() { this.file = null; this.marks = {}; this.pending = []; this.scroll = {}; this.greeted = false; this.awaiting = null; this.dot = null; this.rest = []; clear(this.out); this.pane('ed'); this.say(''); this.prompt(null); this.el.classList.remove('busy') }
   /** On a very low screen a plan needs the room more than the page does: only the prompt stays, until somebody asks for the rest. */
   peek(on) { this.el.classList.toggle('peek', on && matchMedia('(max-height: 460px)').matches); if (on) this.pane('term') }
   /** Height that covers the world, in CSS pixels. */
@@ -288,6 +288,7 @@ export class Slate {
   }
   submit(text) {
     if (this.game.busy) { this.game.skipAnimation(); return }
+    if (this.awaiting && this.game.holding) { this.game.holding(); return }
     this.flush()
     const asking = this.awaiting
     this.print([{ text: `${asking ? this.ps1.textContent : '$'} ${text}`, cls: 'cmd' }], true)
@@ -297,16 +298,54 @@ export class Slate {
     this.suggest()
     this.game.audio.play('tick')
     if (asking) { this.game.answer(text); return }
-    const words = text.trim().split(/\s+/)
-    switch (words[0]) {
-      case '': return
-      case 'clear': clear(this.out); return
-      case 'ls': this.print([{ text: this.files().filter(f => words[1] !== undefined ? f.startsWith(words[1]) : true).join('  ') || '(empty)' }], true); return
-      case 'cat': { const t = this.ws.files[words[1]]; this.print(t === undefined ? [{ text: `cat: ${words[1] ?? ''}: No such file or directory`, cls: 'err' }] : t.replace(/\n$/, '').split('\n').map(x => ({ text: x, cls: 'code' })), true); return }
-      case 'help': this.print(['terraform init       fetch the makers this page names', 'terraform validate   check that the page makes sense', 'terraform plan       see what would change', 'terraform apply      change it, after a yes', 'terraform fmt        tidy the page', 'ls, cat FILE, clear  look around', 'terraform -help      everything else'].map(x => ({ text: x, cls: 'dim' })), true); return
-      case 'cd': { const id = words[1]?.replace(/\/$/, '').replace(/^\.\.\//, ''); const w = this.game.workspaces().find(q => q.id === id || q.label === id); if (w && !w.locked) { this.game.useWorkspace(w.id); this.file = null; this.refresh() } else this.print([{ text: `cd: ${words[1] ?? ''}: ${w ? 'It will not open' : 'No such file or directory'}`, cls: 'err' }], true); return }
-      case 'terraform': this.game.exec(text.trim()); return
-      default: this.print([{ text: `slate: ${words[0]}: command not found`, cls: 'err' }], true)
+    this.runLine(text.trim())
+  }
+  /**
+   * One line, run as a shell would: `&&` goes on after success, `||` after failure, `;` always. A line of terraform commands goes to
+   * the simulator whole; a mixed one is taken part by part, and each part waits for the one before it (see `proceed`).
+   */
+  runLine(line) {
+    this.rest = []
+    const list = splitLine(line)
+    if (!list.length && !list.error && !list.unsupported) return
+    if (/^terraform\s+console\s/.test(line) || list.error || list.unsupported || list.every(c => c.words[0] === 'terraform')) { this.game.exec(line); return }
+    this.rest = list
+    this.proceed(0)
+  }
+  /** The part that ran last ended with this exit code: starts the next one that is due. The game calls it when a command is finished. */
+  proceed(code) {
+    while (this.rest?.length) {
+      const c = this.rest.shift()
+      if ((c.op === '&&' && code) || (c.op === '||' && !code)) continue
+      if (c.words[0] === 'terraform') { this.game.exec(c.raw); return }
+      code = this.builtin(c.words)
+    }
+  }
+  /** The few words the slate knows besides terraform. Returns the exit code. */
+  builtin([name, ...args]) {
+    const fail = (text, code = 1) => { this.print([{ text, cls: 'err' }], true); return code }
+    switch (name) {
+      case 'clear': this.flush(); clear(this.out); return 0
+      case 'ls': {
+        const found = this.files().filter(f => !args.length || args.some(a => f.startsWith(a)))
+        if (args.length && !found.length) return fail(`ls: cannot access '${args[0]}': No such file or directory`, 2)
+        this.print([{ text: found.join('  ') || '(empty)' }], true)
+        return 0
+      }
+      case 'cat': {
+        let code = 0
+        for (const f of args.length ? args : ['']) { const t = this.ws.files[f]; if (t === undefined) code = fail(`cat: ${f}: No such file or directory`); else this.print(t.replace(/\n$/, '').split('\n').map(x => ({ text: x, cls: 'code' })), true) }
+        return code
+      }
+      case 'help': this.print(['terraform init       fetch the makers this page names', 'terraform validate   check that the page makes sense', 'terraform plan       see what would change', 'terraform apply      change it, after a yes', 'terraform fmt        tidy the page', 'ls, cat FILE, clear  look around', 'terraform -help      everything else'].map(x => ({ text: x, cls: 'dim' })), true); return 0
+      case 'cd': {
+        const id = args[0]?.replace(/\/$/, '').replace(/^\.\.\//, '')
+        const w = this.game.workspaces().find(q => q.id === id || q.label === id)
+        if (!w || w.locked) return fail(`cd: ${args[0] ?? ''}: ${w ? 'It will not open' : 'No such file or directory'}`)
+        this.game.useWorkspace(w.id); this.file = null; this.refresh()
+        return 0
+      }
+      default: return fail(`slate: ${name}: command not found`, 127)
     }
   }
   print(lines, now) { this.pending.push(...lines.map(l => (typeof l === 'string' ? { text: l } : l))); if (now) this.flush() }
@@ -360,7 +399,7 @@ export class Slate {
       i.value = this.history[this.hi] ?? ''
       this.suggest()
       requestAnimationFrame(() => i.setSelectionRange(i.value.length, i.value.length))
-    } else if (e.key === 'Tab' && !e.shiftKey && i.value) { e.preventDefault(); if (this.hint) { i.value = this.hint; this.suggest() } } else if (e.key === 'ArrowRight' && this.hint && i.selectionStart === i.value.length) { e.preventDefault(); i.value = this.hint; this.suggest() } else if (e.key === 'c' && e.ctrlKey && !String(getSelection())) { e.preventDefault(); this.print([{ text: `${this.ps1.textContent} ${i.value}^C`, cls: 'cmd' }], true); i.value = ''; if (this.awaiting) { this.ws.abandon(); this.prompt(null); this.game.afterCancel() } this.suggest() } else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); clear(this.out) } else if (e.key === 'Tab') { e.preventDefault(); const f = focusables(this.el); f[(f.indexOf(i) + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus() }
+    } else if (e.key === 'Tab' && !e.shiftKey && i.value) { e.preventDefault(); if (this.hint) { i.value = this.hint; this.suggest() } } else if (e.key === 'ArrowRight' && this.hint && i.selectionStart === i.value.length) { e.preventDefault(); i.value = this.hint; this.suggest() } else if (e.key === 'c' && e.ctrlKey && !String(getSelection())) { e.preventDefault(); this.print([{ text: `${this.ps1.textContent} ${i.value}^C`, cls: 'cmd' }], true); i.value = ''; this.rest = []; if (this.awaiting) { this.ws.abandon(); this.prompt(null); this.game.afterCancel() } this.suggest() } else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); clear(this.out) } else if (e.key === 'Tab') { e.preventDefault(); const f = focusables(this.el); f[(f.indexOf(i) + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus() }
   }
   formatFile() { this.area.value = fmt(this.area.value); this.store(); this.paint() }
 

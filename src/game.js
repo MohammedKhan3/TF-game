@@ -181,6 +181,7 @@ export class Game {
     this.director = new Director(this, level, this.world, snap?.director)
     this.mode = 'play'
     this.ui.slate.reset()
+    this.ui.quest(null) // what the chapter before asked for is no longer wanted
     this.director.setQuest(this.director.quest)
     this.fade = 1
     this.fadeGoal = 0
@@ -232,7 +233,7 @@ export class Game {
     const { level, director, world } = this
     const keep = Object.fromEntries(Object.entries(world.flags).filter(([k]) => !k.startsWith('solved:') && !k.startsWith('passed:') && !(level.forget ?? []).includes(k)))
     const snap = { session: null, flags: keep, taken: { ...world.taken }, seen: world.entities.filter(e => e.seen).map(e => e.id), checkpoint: null, stats: this.stats, fragments: this.found }
-    const story = { ...director.serialize(), solved: [], begun: [], quest: null }
+    const story = { ...director.serialize(), solved: [], begun: [], quest: null, scripts: [], barks: [] }
     this.closeSlate(true); this.ui.plan(null); this.ui.bark(null)
     this.build(level, snap)
     this.director = new Director(this, level, this.world, story)
@@ -256,7 +257,7 @@ export class Game {
     if (this.mode !== 'play' || this.ui.modal || this.cinematic || this.ui.dialogue.active || this.ui.slate.open) return
     if (this.level.slate !== undefined && !this.slateReady()) { this.director.speak(this.level.slate.missing ?? [{ who: 'nib', text: 'Nothing to write on yet.' }]); return }
     if (ws && this.session.ws[ws]) this.useWorkspace(ws)
-    else if (this.workspaces().find(w => w.id === this.activeWs)?.locked) { const o = this.workspaces().find(w => !w.locked); if (o) this.useWorkspace(o.id) }
+    else if (this.workspaces().find(w => w.id === this.activeWs)?.locked !== false) { const o = this.workspaces().find(w => !w.locked); if (o) this.useWorkspace(o.id) }
     this.slateFrom = this.world.slateAt = from ? this.world.byId[from] : null
     this.input.enabled = false
     this.input.reset()
@@ -281,7 +282,8 @@ export class Game {
     this.save()
   }
   exec(text) { if (this.busy) return; const r = this.ws.run(text); this.handle(r) }
-  answer(text) { const kind = this.ui.slate.awaiting?.kind; const r = this.ws.answer(text); if (kind === 'approve' && text.trim() !== 'yes') { r.cancelled = true; r.declined = text.trim().toLowerCase() === 'no'; r.blank = !text.trim() } this.handle(r) }
+  /** `holding`: a scene keeps the question open while people read the plan; trying to answer calls it. */
+  answer(text) { if (this.holding) { this.holding(); return } const kind = this.ui.slate.awaiting?.kind; const r = this.ws.answer(text); if (kind === 'approve' && text.trim() !== 'yes') { r.cancelled = true; r.declined = text.trim().toLowerCase() === 'no'; r.blank = !text.trim() } this.handle(r) }
   afterCancel() { this.world.clearPlan(); this.ui.plan(null) }
   /** Shows a simulator result: text, marks, holograms, then the animated apply. */
   handle(r) {
@@ -327,7 +329,7 @@ export class Game {
     slate.prompt(r.prompt ?? null)
     if (!r.ok) this.audio.play('error')
     else if (!r.prompt && !fresh) this.audio.play('ok')
-    if (r.prompt) { if (r.plan) this.react(r, cmd); return }
+    if (r.prompt) { if (r.plan) this.react(r, cmd); if (r.prompt.kind === 'approve') this.director.emit('asked', r); return }
     this.finish(r)
   }
   /** The part of the world that sites belong to: their own bounds with room for labels, and the view of the post that looks at them. */
@@ -352,6 +354,7 @@ export class Game {
     this.director.commandDone(r, this.director.solved.size > had)
     this.react(r, r.command.trim().split(/\s+/)[1] ?? '')
     this.save()
+    this.ui.slate.proceed(r.exitCode)
   }
   skipAnimation() { if (this.busy) this.world.settle() }
   /** Nib's general remarks, when the level itself had nothing to say. */
@@ -558,7 +561,7 @@ export class Game {
       const cam = this.world.camera
       const free = this.ui.slate.open && cam.cover && cam.coverT > cam.cover * 0.985 ? view.h * (1 - Math.min(cam.cover, cam.coverT)) + 24 : 0
       if (free) { g.save(); g.beginPath(); g.rect(0, 0, view.w, free); g.clip() }
-      this.world.draw(g, dt, this.acc / STEP, { reduced: this.settings.reducedMotion, slate: this.ui.slate.open, covered: !!free })
+      this.world.draw(g, dt, this.acc / STEP, { reduced: this.settings.reducedMotion, slate: this.ui.slate.open, covered: !!free, scale: view.scale, avoid: this.world.ghosts.length ? this.ui.taken() : [] })
       if (free) g.restore()
       if (this.mode === 'title') this.drawTitle(g)
     }

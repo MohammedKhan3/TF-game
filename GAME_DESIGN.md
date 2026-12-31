@@ -198,11 +198,13 @@ Command sounds: `plan` = a breath in; `yes` = a stamp; wave n of an apply plays 
 
 **Puzzle `ridge`** (*the first idea, harder*). Quest: "Another gap. No page for this one." No block, no fragment: write a second `reach_bridge` (site name is engraved on the socket: RIDGE-STEP). Need 7; the store has 20 lengths and the first bridge holds at least 12, so a wasteful first bridge must be shortened. Goal: both bridges reach.
 
+**Puzzle `beacon`** (*added in the build: one page, one store*). Quest: "The big lamp ought to reach its bench." The bracket at the overlook is empty. A second lamp block needs the site on its sign (`overlook`) and light enough to touch the bench (brightness 5 or more). There are ten measures of oil in all and the way-tower burns six, so the store refuses. The tower has been climbed: turned down to 5 or less it gives the difference back. In one apply the new lamp may ask for oil before the old one has returned it; applying again finishes the job. Goal: the bench stands in light.
+
 **Secret `loft`** A bridge of 16 or more passes the landing and touches the loft, or comes within a jump of it. It is cheapest *before* the ridge bridge exists; afterwards the timber must come back first. The kettle receipt is inside.
 
 **Hidden clue** Scrollback at the desk (prop): `Still creating... [11y elapsed]`, `Apply complete! Resources: 1 added, 0 changed, 0 destroyed.` The page `next` is real: its state holds one object, but `init` fails because its module directory is missing.
 
-**End** Bench at x 126: the way-lamp catches, the camera pulls back over the ridge (4 s), the player waits for the other lamps with Nib, and none answers. `ch1.companion.end`. Fade on wind.
+**End** Bench at x 126: once `beacon` is lit, the player sits, the camera pulls back over the ridge (4 s), the player waits for the other lamps with Nib, and none answers. `ch1.companion.end`. Fade on wind.
 
 **Map** 132 x 30 tiles, start (4,20).
 ```text
@@ -452,7 +454,7 @@ Heights are measured from the vault datum (y 34): water surface `s` lies at y `3
 
 **Puzzle `door`** (*apply*). Quest: "Raise all of it. Then say so." After the lever the same water must stand at 7 to 9. Three hand-written numbers mean three edits; a local or variable means one. The door is engraved STATE THE SURFACE and compares the **applied** output `surface` with the real water. A lie is read aloud and refused; a new output counts only after apply. Goal: equal, 7 to 9, and output `surface` equal to the real height.
 
-**Hidden room** With the player in the centre basin, `level = 11` there carries the pontoon to the dome (surface 13). Thole's private note.
+**Hidden room** With the player on the centre pontoon, `level = 11` in that basin alone carries it to the dome (surface 13, ledge at y 18). Thole's private note. As built it is an optional puzzle `dome`, so the room counts from the applied water, or from simply being up there; the culverts close meanwhile and open again when the levels are made equal.
 
 **Order of the story** Nine in brass, fourteen in pencil: `ch3.companion.nine` at the settings wall; `weir_crest` is in `variables.tf`, unused, with its pencil comment.
 
@@ -567,9 +569,11 @@ Oil: 44 measures for the whole factory. The line burns 24, or 21 once three is g
 
 **Puzzle `order`** (*the data source of ch 2, harder*). Quest: "Piet has retired. Tamsin's hook wants a lamp." Replace one key; the others must not flicker (they do not, and Rusk notices: `ch4.rusk.hook`). TAMSIN's engraving is worn: measure 6, or read `data.reach_site.tamsin.span`. The oil does not suffice while piet still burns. A service ladder at x 104 drops once the gallery has been reached. Goal: piet's hook empty, the four lamps of the order lit.
 
-**Hidden room** `maud = 7` spends the last spare oil and hardens a plate at (100, 8) that leads to the attic: Tamsin's letter. Only possible before the order is filled, or by putting piet back.
+**The Correction, and puzzle `again`** (*added in the build: state against the world*). When the order hangs and the player stands in the gallery, Thole speaks through a brass tee and his own page, which knows only the old names, is really applied: Tamsin's lamp shows red and is gone. Nothing is scripted into the state; it is a second configuration against the same cloud. The player's page still says Tamsin. Quest: "Put her lamp back." Plan shows one lamp missing; apply the **unchanged** page. Goal: the order lit again after the Correction. A reload in the middle carries on at the step that was playing, and he takes the lamp down once, not twice.
 
-**End** Lamps leave the line on hooks and fly to their names, each name lighting in turn; one crate, 37 pieces, stays: no address. `ch4.rusk.order`, `ch4.rusk.end`.
+**Hidden room** `maud = 7` spends the last spare oil; her light then hardens a plate at (100, 8), the step up from the gallery to the attic (x 103 to 110, y 0 to 5): Tamsin's letter. Only possible before the order is filled, or by putting piet back.
+
+**End** Lamps leave the line on hooks and fly to their names, each name lighting in turn; one crate, 37 pieces, stays: no address. `ch4.rusk.order`, `ch4.rusk.end`. The chapter ends only after `again`.
 
 **Map** 126 x 32 tiles, start (2,20).
 ```text
@@ -686,6 +690,8 @@ No red ghosts appear by surprise here: silence, then a page turn, then the ghost
 **Puzzle `stair`** (*discover drift*). Quest: "The stair is higher than it should be. Good." The stair works. `plan` wants `~ rise = 7 -> 4` (`ch5.companion.stairs`). The gate at its top rings the Correction, a real `terraform apply` of page `reading`: with the old page the stair drops to 4 and the mezzanine is out of reach (`ch5.ottoline.dropped`); raising the number and applying brings it back. Goal: rise 6 to 8 **and** the next plan wants nothing.
 - `plan -refresh-only` shows the drift itself. Accepting it into the book alone does not help: the page still says 4. This is the point of the puzzle.
 - `ignore_changes = [rise]` is a legitimate third way.
+- **The ticket** (*added in the build*). The gate takes a reader's ticket, and the tickets hang under the rules on the west balcony. The way up is the trading shelves: each jump swaps red for blue. Ringing without one says so and costs nothing. This makes the chapter's toy part of the way, not a side room.
+- **The heap** (*added in the build*). When the stair falls below 6, its props slide into a heap at the foot (x 29). It is a one-way step, high enough to get back over from either side, so a dropped stair never locks anybody in.
 
 **Puzzle `stacks`** (*apply: two judgements in one*). Quest: "One writer at a time." Page `archive` is shared (S3 backend, lock file) and locked by `ottoline@archive`. `state list` and `state show` still work, `plan` does not.
 - Kind way: solve the stair, show her (she is at the desk, back down the stair). `ch5.ottoline.agree`, then she types `no`: event `ottolineAnswers`.
@@ -834,6 +840,8 @@ Fragments: `moved`. Tested ways:
 **Puzzle `drain`** (*implicit dependency*). Quest: "The pump wants a main." `source_id = "mn-0061"` names a pipe that has not existed for eleven years: `MainNotFound`, after the new main was built successfully (first partial apply). Refer to `reach_main.feeder.id` and the order comes free. Copying the new id from `state show` works too, until the main is ever rebuilt. Goal: pump rate ≥ 4 in `upper-sump`.
 
 **Puzzle `cage`** (*explicit dependency*). Quest: "Lift's fine. Shaft's full of lake." Lift and pump on one page, neither mentions the other: both start at once and the lift fails (`ShaftFlooded`), pump done. **Applying again works**, and the cage stands, but on a slack cable: the brake opens only on a taut one, and Rusk will not ride something that worked the second time. Goal: lift ≥ 24, a pump in the shaft, and the dependency recorded in state. `depends_on = [reach_pump.deep]`, or `shaft = reach_pump.deep.shaft`. A cycle prints a loop of cables in the world.
+
+**Built differently**: one bucket shaft with two counterweighted buckets (x 21 to 25, y 20 to 34); the player stands still and is carried. The cage's page is a loose sheet by the dock, picked up as a fragment. The shaft water drains when the pump really runs, and the lift moves by itself only on a taut cable. Rusk keeps ahead of the player and is met at each dock.
 
 **Puzzle `scaffold`** (*destroy; ch 5's book, harder*). Quest: "Take it down. Not the floor." Page `works` manages three scaffolds **and the floor under the player's feet**. `terraform destroy` shows four red ghosts, one of them right below. Saying `no` is correct and praised. Saying `yes` drops the player into the lower tunnel, unhurt; the ladder leads back and the page can rebuild the floor. Goal: no scaffolds, floor standing. Ways: remove the blocks and apply; `destroy -target`; `state rm` the floor, then destroy.
 
@@ -1275,7 +1283,9 @@ Fragments: `town`, `water`, `spires`, `import`. Tested ways:
 ### 4.1 On screen
 | Element | Where | Rule |
 |---|---|---|
-| Quest line | top left, one sentence | fades to 40 % after 6 s; full on change, or while *look* is held |
+| Quest line | top left, one sentence | fades when idle; full on change, or while *look* is held |
+| Icon row | top right | after 5 s without use it fades out (stays faintly visible on touch), so it hides no sign. Pointer, keyboard focus, a touch or an offered hint brings it back; the buttons stay focusable throughout |
+| Hologram labels | beside the thing | laid out together each frame: they avoid each other, the drawing, bubbles, docked remarks, toasts and the quest line. A label moved away gets a leader line. Never smaller than 9.5 px |
 | Interaction prompt | above the thing | key glyph of the last device used, one verb |
 | Nib's hint light | on Nib | glows when a hint is available; never opens by itself |
 | Checkpoint | the lamp on the coat blinks once | no text |

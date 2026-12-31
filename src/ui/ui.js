@@ -27,7 +27,9 @@ export class UI {
     const btn = (id, name, key, fn) => h('button.hud-btn', { id: `hud-${id}`, title: `${name} (${key})`, 'aria-label': `${name} (${key})`, onclick: e => { e.currentTarget.blur(); fn() } }, icon(id), h('kbd', {}, key))
     this.hud = h('div.hud', { hidden: true },
       this.questEl = h('div.quest', { role: 'status' }),
-      h('div.hud-btns', {}, btn('slate', 'Slate', 'T', () => game.openSlate()), btn('journal', 'Journal', 'J', () => this.journal()), btn('bag', 'Bag', 'I', () => this.inventory()), btn('hint', 'Hint', 'H', () => game.hint()), btn('pause', 'Pause', 'Esc', () => this.pause())))
+      this.btns = h('div.hud-btns', {}, btn('slate', 'Slate', 'T', () => game.openSlate()), btn('journal', 'Journal', 'J', () => this.journal()), btn('bag', 'Bag', 'I', () => this.inventory()), btn('hint', 'Hint', 'H', () => game.hint()), btn('pause', 'Pause', 'Esc', () => this.pause())))
+    // The buttons step back when nobody wants them. They stay where they are: Tab, a finger and every key still find them.
+    for (const ev of ['pointermove', 'pointerdown', 'focusin']) addEventListener(ev, () => this.wake(), { passive: true })
     this.promptEl = h('div.prompt', { hidden: true })
     this.barkEl = h('div.bark', { hidden: true, role: 'status' })
     this.toasts = h('div.toasts', { role: 'status', 'aria-live': 'polite' })
@@ -48,6 +50,7 @@ export class UI {
     this.layer = h('div.layer')
     root.append(this.layer)
   }
+  wake() { this.woken = this.game.time ?? 0 }
   log(who, text) { this.logLines.push({ who, text }); if (this.logLines.length > 80) this.logLines.shift() }
 
   // --- per-frame positions
@@ -58,6 +61,8 @@ export class UI {
     this.root.classList.toggle('film', !!g.cinematic)
     this.hud.hidden = !(g.mode === 'play') || !!g.cinematic
     this.hud.classList.toggle('slate-open', this.slate.open)
+    if (!play || g.stats.seconds < 6) this.wake()
+    this.hud.classList.toggle('idle', g.time - this.woken > 5)
     this.planbar.classList.toggle('low', this.slate.open)
     this.hud.classList.toggle('offer', !!g.director?.hints.ready)
     this.slate.offer(!!g.director?.hints.ready)
@@ -76,7 +81,7 @@ export class UI {
       const who = this.barkLine.who
       // With the slate open, talk sits on its upper edge: the world above belongs to the hologram.
       this.barkEl.classList.toggle('docked', this.slate.open)
-      if (this.slate.open) { this.barkEl.style.transform = this.barkEl.style.translate = ''; this.barkEl.style.top = this.questEl.firstChild ? `${this.questEl.offsetTop + this.questEl.offsetHeight + 6}px` : ''; this.touch.frame(); return }
+      if (this.slate.open) { this.barkEl.style.transform = this.barkEl.style.translate = ''; this.barkEl.style.top = this.questEl.firstChild ? `${this.questEl.offsetTop + this.questEl.offsetHeight + 6}px` : ''; this.pastToasts(); this.touch.frame(); return }
       this.barkEl.style.top = ''
       const e = who === 'nib' ? null : w.entities.find(q => q.who === who)
       this.at(this.barkEl, e ? e.x : w.nib.x, (e ? e.y - 78 : w.nib.y - 30) - (near && Math.abs(near.x - (e ? e.x : w.nib.x)) < 260 ? 42 : 0), 14)
@@ -84,14 +89,23 @@ export class UI {
     this.touch.frame()
     this.apart()
   }
+  /** On a narrow screen a remark on the slate's edge goes below news that is still there. */
+  pastToasts() {
+    const last = this.toasts.lastElementChild
+    if (!last) return
+    const a = this.barkEl.getBoundingClientRect(); const b = this.toasts.getBoundingClientRect()
+    if (a.right > b.left && a.bottom > b.top && a.top < b.bottom) this.barkEl.style.top = `${Math.round(b.bottom - this.root.getBoundingClientRect().top) + 6}px`
+  }
   /** Prompt, talk and key lesson never share a pixel, nor touch the quest: the later one moves over the earlier one, or under it when there is no room. */
   apart() {
+    // News in the corner and the name of a chapter stay where they are; the others keep clear of them.
+    const fixed = [...this.toasts.children, ...(this.card.hidden ? [] : this.card.children)]
     const seen = [this.promptEl, this.barkEl, this.tutor.el].filter(e => !e.hidden)
     for (const e of [this.promptEl, this.barkEl, this.tutor.el]) if (e.style.translate) e.style.translate = ''
-    if (seen.length < 2) return
+    if (!seen.length || seen.length + fixed.length < 2) return
     const home = this.root.getBoundingClientRect()
     const roof = this.questEl.firstChild ? this.questEl.getBoundingClientRect().bottom + 4 : home.top + 4
-    const put = []
+    const put = fixed.map(e => { const c = document.createRange(); c.selectNodeContents(e); return (e.classList.contains('toast') ? e : c).getBoundingClientRect() }).filter(b => b.width)
     for (const e of seen) {
       const b = e.getBoundingClientRect()
       const r = { left: b.left, right: b.right, top: b.top, bottom: b.bottom }
@@ -102,6 +116,12 @@ export class UI {
       if (r.top !== b.top) e.style.translate = `0 ${Math.round(r.top - b.top)}px`
       put.push(r)
     }
+  }
+  /** What the overlay covers at the moment, in view units: labels in the world keep clear of it. */
+  taken() {
+    const k = this.game.view.scale
+    const home = this.root.getBoundingClientRect()
+    return [this.questEl, this.barkEl, this.promptEl, this.tutor.el, this.planbar, this.btns, ...this.toasts.children].map(e => e.getBoundingClientRect()).filter(b => b.width && b.height).map(b => ({ x: (b.left - home.left) / k, y: (b.top - home.top) / k, w: b.width / k, h: b.height / k }))
   }
   /** Places an element over a world point, kept on screen. */
   at(el, x, y, pad = 10) {
@@ -116,6 +136,7 @@ export class UI {
     el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px) translate(-50%, -100%)`
   }
   quest(q) {
+    this.wake()
     if (!q) { this.questEl.replaceChildren(); return }
     this.questEl.replaceChildren(icon('quest'), h('span', {}, q.text ?? q))
     this.questEl.classList.remove('new'); void this.questEl.offsetWidth; this.questEl.classList.add('new')
@@ -130,7 +151,7 @@ export class UI {
     clearTimeout(this.soundT)
     this.soundT = setTimeout(() => { this.sounds.hidden = true }, 2200)
   }
-  bark(line) { this.barkLine = line; this.barkEl.hidden = !line; if (line) { this.log(line.who, line.text.replace(/\*/g, '')); this.barkEl.style.setProperty('--who', PEOPLE[line.who]?.color ?? '#f3e3c2'); this.barkEl.replaceChildren(h('b', {}, line.name ?? PEOPLE[line.who]?.name.split(' ')[0] ?? ''), h('span', {}, ...rich(line.text)), line.hint ? h('i', {}, `hint ${line.hint} of ${line.of}`) : '') } }
+  bark(line) { this.barkLine = line; this.barkEl.hidden = !line; if (line) { if (!line.heard) this.log(line.who, line.text.replace(/\*/g, '')); this.barkEl.style.setProperty('--who', PEOPLE[line.who]?.color ?? '#f3e3c2'); this.barkEl.replaceChildren(h('b', {}, line.name ?? PEOPLE[line.who]?.name.split(' ')[0] ?? ''), h('span', {}, ...rich(line.text)), line.hint ? h('i', {}, `hint ${line.hint} of ${line.of}`) : '') } }
   barkProgress() { /* the whole line is shown at once: it must be readable on the move */ }
   toast(text, kind = 'star', sub) {
     const same = sub && this.waiting.find(t => t.sub === sub && t.kind === kind)
@@ -327,8 +348,9 @@ export class UI {
     const story = h('div.panel-in.story', {}, h('small.kick', {}, level.number ? `Chapter ${level.number}` : 'Complete'), h('h2', {}, level.title), text ? h('p.lead', {}, ...text.split(/(?<=\.) /).map(l => h('span', {}, l))) : null, level.report?.next ? h('p.next', {}, level.report.next) : null,
       h('div.row', { 'data-row': '' }, h('button.btn', { onclick: () => turn(true) }, 'In the journal'), h('button.btn.hot', { 'data-first': true, onclick: () => go(() => (next ? this.game.startLevel(next.id, { fresh: true }) : this.game.toTitle())) }, next ? `On to ${next.title}` : 'Title')))
     const notes = h('div.panel-in.notes', { hidden: true }, h('small.kick', {}, level.title), h('h2', {}, 'In the journal'),
-      h('div.cells', {}, cell(`${mins}:${String(Math.floor(stats.seconds % 60)).padStart(2, '0')}`, 'time'), cell(stats.plans, 'plans read'), cell(stats.applies, 'applies'), stats.papersOf ? cell(`${stats.papers}/${stats.papersOf}`, 'papers') : cell(`${stats.found}/${stats.foundOf}`, 'papers and pieces'), stats.room !== null ? cell(stats.room ? 'found' : '\u2014', 'hidden room') : cell(`${stats.optional}/${stats.optionalOf}`, 'side works')),
-      marks.length ? h('div.learned', {}, ...marks.map(([id, m]) => h(`div.learn.m${m?.mark ?? 0}`, {}, h('i', { 'aria-hidden': true }), h('b', {}, CONCEPTS[id].title), h('span', {}, m ? `${WORDS[m.mark]}${m.help ? ', with help' : ''}` : 'not met yet')))) : null,
+      level.report?.whole ? null : h('div.cells', {}, cell(`${mins}:${String(Math.floor(stats.seconds % 60)).padStart(2, '0')}`, 'time'), cell(stats.plans, 'plans read'), cell(stats.applies, 'applies'), stats.papersOf ? cell(`${stats.papers}/${stats.papersOf}`, 'papers') : cell(`${stats.found}/${stats.foundOf}`, 'papers and pieces'), stats.room !== null ? cell(stats.room ? 'found' : '\u2014', 'hidden room') : cell(`${stats.optional}/${stats.optionalOf}`, 'side works')),
+      level.report?.whole ? h('div.cells.whole', {}, ...level.report.whole(this.game).map(([n, t]) => cell(n, t))) : null,
+      marks.length ? h('div.learned', {}, ...marks.map(([id, m]) => h(`div.learn.m${m?.mark ?? 0}`, {}, h('i', { 'aria-hidden': true }), h('b', {}, CONCEPTS[id].title), h('span', {}, m ? `${WORDS[m.mark]}${m.help ? ', with help' : ''}${level.report?.whole ? `, ch ${Number(m.chapter?.slice(2)) || 0}` : ''}` : 'not met yet')))) : null,
       h('div.row', { 'data-row': '' }, h('button.btn', { onclick: () => turn(false) }, 'Back'), h('button.btn', { onclick: () => go(() => {}) }, 'Stay here')))
     const turn = on => { story.hidden = on; notes.hidden = !on; (on ? notes : story).querySelector('button').focus({ preventScroll: true }) }
     this.push('report', h('div.panel.wide.report', { 'aria-label': 'Chapter complete' }, story, notes), { close: true })

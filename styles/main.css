@@ -23,7 +23,7 @@ body { display: grid; place-items: center }
 [hidden] { display: none !important }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 button, input, select, textarea { font: inherit; color: inherit }
-button { cursor: pointer; background: none; border: 0 }
+button { cursor: pointer; background: none; border: 0; -webkit-tap-highlight-color: transparent }
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px }
 kbd { font: 600 .74em/1 var(--mono); padding: .25em .45em; border: 1px solid currentColor; border-bottom-width: 2px; border-radius: 4px; opacity: .85 }
 em { font-style: italic; color: #fff }
@@ -177,6 +177,9 @@ em { font-style: italic; color: #fff }
 #ui > .sounds { position: absolute; left: 50%; bottom: calc(10 * var(--u)); translate: -50% 0; padding: .2em .8em .3em; background: rgba(4, 6, 10, .82); border-radius: 5px; font-style: italic; color: #dfe6ef; pointer-events: none }
 .quest { animation: none; opacity: .8; transition: opacity .6s } .quest.new { opacity: 1; animation: questin 1.4s cubic-bezier(.2, .8, .2, 1), questfade 1s 7s ease forwards } @keyframes questfade { to { opacity: .8 } } .contrast .quest, .contrast .quest.new { opacity: 1; animation: none }
 .hud:hover .quest { opacity: 1 }
+.hud-btn { transition: background .15s, color .15s, opacity .5s }
+.hud.idle .hud-btn { opacity: 0 } .touching .hud.idle .hud-btn { opacity: .38 } .contrast .touching .hud.idle .hud-btn { opacity: .7 } .hud.idle .hud-btns:focus-within .hud-btn, .hud.idle .hud-btns:hover .hud-btn, .hud.idle.offer #hud-hint { opacity: 1 }
+.hud.idle .quest { filter: opacity(.72) } .contrast .hud.idle .quest { filter: none }
 .offer #hud-hint { color: #04141a; background: #aef3ff } .offer #hud-hint kbd { opacity: 1; color: var(--paper) }
 .x.ask.ready { color: #04141a; background: #aef3ff; border-color: #aef3ff } 
 .termname:has(+ .gauge:not([hidden])) { display: none } .gauge { display: flex; gap: .7em; font: 500 calc(var(--code) * .8) var(--mono); white-space: nowrap } .gauge b { color: #ffd38a; font-weight: 600 }
@@ -201,5 +204,7 @@ em { font-style: italic; color: #fff }
   .title { bottom: 10px; left: 40px; gap: 0 } .t-item { font-size: 19px; padding-block: 0; line-height: 1.5; min-height: 0 } .t-note { display: none }
   #ui > .slate.peek { height: 112px } .slate.peek .term-out, .slate.peek .term-line { display: none } .slate.peek .chips { flex-wrap: nowrap; padding-top: .3em } .slate.peek .slate-in { inset: 54px 8px 4px }
   .planbar.low { bottom: calc(76% + 6px) } #ui:has(> .slate.peek) > .planbar { top: 8px !important; bottom: auto !important; left: auto !important; right: 8px }
-  #ui > .bark.docked { max-width: 44vw }
+  #ui > .bark.docked { max-width: 64vw } #ui:has(> .slate.peek) > .bark.docked { max-width: 44vw }
 }
+
+@media (max-width: 480px) { .tabbar { flex-wrap: wrap; height: auto } .tabs, .dirs { flex-wrap: wrap; overflow: visible } }

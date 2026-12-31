@@ -374,13 +374,16 @@ defineEntity('echo', {
     g.fillStyle = c; dot(g, e.mx, e.my, 3.6); g.strokeStyle = c; g.lineWidth = 1.2; g.beginPath(); g.arc(e.mx, e.my, 8, 0, TAU); g.stroke()
     // The record, pinned beside the rose
     const rows = [e.site, `bearing    ${e.bearing}`, `distance   ${e.distance}`, `last_lit   ${e.lit}`, `managed_by ${e.by}`]
-    const [X, Y] = e.dead ? [ROSE.x * T - ROSE.r - 214, ROSE.y * T - 84] : [ROSE.x * T + ROSE.r + 40, ROSE.y * T - 84]
+    const { x: X, y: Y } = record(e)
     g.strokeStyle = alpha(c, 0.6); g.beginPath(); g.moveTo(e.mx + (e.dead ? -9 : 9), e.my); g.lineTo(e.dead ? X + 174 : X, Y + 44); g.stroke()
     g.fillStyle = 'rgba(5,14,17,.92)'; rr(g, X, Y, 174, 88, 3); g.fill(); g.strokeStyle = alpha(c, 0.8); g.stroke()
     g.textAlign = 'left'; g.font = '600 11px ui-monospace, Menlo, monospace'; rows.forEach((s, i) => { g.fillStyle = i ? '#d8f3de' : c; g.fillText(s, X + 10, Y + 18 + i * 15) })
   },
+  card: e => (e.k > 0.1 ? record(e) : null),
   light: e => (e.k > 0.1 ? { x: e.mx, y: e.my, r: 70, color: e.dead ? '#8fa6a8' : '#f2c14e', power: 0.6 * e.k } : null),
 })
+/** Where a beacon's record is pinned. */
+const record = e => ({ x: ROSE.x * T + (e.dead ? -ROSE.r - 214 : ROSE.r + 40), y: ROSE.y * T - 84, w: 174, h: 88 })
 function beam(g, deg, reach, c, a = 1) {
   const [x0, y0] = rose(0, 0)
   const at = (deg - 90) * Math.PI / 180

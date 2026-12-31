@@ -91,7 +91,9 @@ function helpers(page, { rate = RATE, sharp = false } = {}) {
 
 /** Every test of every spec, filtered; the ones that may take longest come first. */
 const tests = []
-for (const file of (await readdir(here)).filter(f => f.endsWith('.spec.mjs')).sort()) {
+// The saga plays every chapter on one save. It is long, so it only runs when asked for: npm run test:saga.
+const saga = args.includes('--saga')
+for (const file of (await readdir(here)).filter(f => f.endsWith('.spec.mjs') && (f === 'saga.spec.mjs') === saga).sort()) {
   const register = (name, a, b) => { const title = `${file.replace('.spec.mjs', '')} > ${name}`; if (!filters.length || filters.some(f => title.includes(f))) tests.push(b ? { title, opts: a, fn: b } : { title, opts: {}, fn: a }) }
   ;(await import(new URL(file, import.meta.url))).default(register, { devices, url })
 }

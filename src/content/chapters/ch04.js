@@ -291,7 +291,7 @@ built.triggers.push(
   { id: 'stamped', on: 'stamped', once: false, if: c => !c.solved.has('row'), do: [{ bark: 'ch4.shop.stamp', fresh: true }] },
   { id: 'key-falls', on: 'keepsake', do: [{ bark: 'ch4.rusk.key', keep: true }] },
   { id: 'horn', on: 'horn', if: c => !c.flags.corrected, do: [{ bark: 'ch4.shop.horn', fresh: true }] },
-  // Left in the middle of it: it happens again from the top, once.
-  { id: 'resume-correction', on: 'resume', once: false, if: c => c.solved.has('order') && !c.flags.corrected, do: correction },
+  // Left in the middle of it, in a save that does not know how far it had come: it happens again from the top, once.
+  { id: 'resume-correction', on: 'resume', once: false, if: c => c.solved.has('order') && !c.flags.corrected && !c.game.director.scripts.length, do: correction },
 )
 export default Object.assign(built, { behind: factoryWall, shelf: louvres })

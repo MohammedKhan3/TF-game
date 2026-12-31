@@ -9,6 +9,27 @@ import { Hints } from './hints.js'
 const talks = list => arr(list).some(a => a.say !== undefined || a.bark !== undefined)
 const arr = x => (x === undefined || x === null ? [] : Array.isArray(x) ? x : [x])
 
+/**
+ * A name for every action a level is written with, so that a scene that a reload cuts short can go on. The name holds the place of the
+ * action and a trace of what it says: after an update of the game an action that has changed is not mistaken for another.
+ */
+function nameActions(level) {
+  const names = new Map()
+  const walk = (list, path) => arr(list).forEach((a, i) => {
+    if (a === null || (typeof a !== 'object' && typeof a !== 'function')) return
+    const at = `${path}/${i}`
+    if (!names.has(a)) names.set(a, `${at} ${typeof a === 'function' ? a.name : JSON.stringify(a).slice(0, 48)}`)
+    if (a.if !== undefined) { walk(a.then, `${at}/t`); walk(a.else, `${at}/e`) }
+    for (const [j, o] of arr(a.choose).entries()) walk(o.do, `${at}/${j}`)
+  })
+  ;(level.triggers ?? []).forEach((t, i) => walk(t.do, `t:${t.id ?? i}`))
+  for (const p of level.puzzles ?? []) walk(p.do, `p:${p.id}`)
+  for (const e of level.entities ?? []) walk(e.do, `e:${e.id}`)
+  walk(level.restart, 'restart')
+  return names
+}
+const plain = a => { if (typeof a === 'function') return false; if (a && typeof a === 'object') return Object.values(a).every(plain); return true }
+
 export class Director {
   constructor(game, level, world, saved) {
     this.game = game
@@ -22,10 +43,21 @@ export class Director {
     this.rotation = saved?.rotation ?? {}
     this.hints = new Hints(this, saved?.hints)
     this.scripts = [] // FIFO of {actions, i, busy}
-    this.barks = []
+    this.barks = saved?.barks ?? []
     this.bark = null
+    this.names = nameActions(level)
+    this.recall(saved?.scripts)
   }
-  serialize() { return { fired: [...this.fired], solved: [...this.solved], begun: [...this.begun], quest: this.quest, rotation: this.rotation, hints: this.hints.serialize() } }
+  /** What the running scenes still have to do. The step in hand is done again; an event that has happened is not. */
+  remaining() {
+    return this.scripts.map(s => [...(s.busy && s.now && s.now.event === undefined ? [s.now] : []), ...s.actions.slice(s.i)].map(a => (this.names.has(a) ? this.names.get(a) : plain(a) ? { a } : null)).filter(Boolean)).filter(l => l.length)
+  }
+  recall(list) {
+    if (!list?.length) return
+    const back = new Map([...this.names].map(([a, n]) => [n, a]))
+    for (const l of list) { const actions = l.map(q => (typeof q === 'string' ? back.get(q) : q.a)).filter(Boolean); if (actions.length) this.scripts.push({ actions, i: 0, busy: null }) }
+  }
+  serialize() { return { fired: [...this.fired], solved: [...this.solved], begun: [...this.begun], quest: this.quest, rotation: this.rotation, hints: this.hints.serialize(), scripts: this.remaining(), barks: [...(this.bark?.line.keep ? [this.bark.line] : []), ...this.barks.filter(l => l.keep)] } }
   get def() { return chapters[this.game.session.id] }
 
   // --- triggers: {id?, on: 'event' | [events], if?, once? (default true), do: [actions], parallel?}
@@ -62,7 +94,8 @@ export class Director {
       const s = list[0]
       if (s.busy) { if (!s.busy.done(this.dt)) return; s.busy = null }
       if (s.i >= s.actions.length) { list.shift(); continue }
-      const r = this.act(s.actions[s.i++], s)
+      s.now = s.actions[s.i++]
+      const r = this.act(s.now, s)
       if (r) s.busy = r
     }
   }
@@ -138,8 +171,8 @@ export class Director {
   overtaken() { this.barks = this.barks.filter(l => l.about !== 'plan'); if (this.bark?.line.about === 'plan') this.bark.dur = Math.min(this.bark.dur, this.bark.t + 0.15) }
   updateBarks(dt) {
     const ui = this.game.ui
-    if (ui.dialogue.active) { if (this.bark) { ui.bark(null); if (this.bark.t < (this.bark.line.keep ? Math.min(this.bark.dur, 1.2 + this.bark.line.text.length * 0.04) : 0.8)) this.barks.unshift(this.bark.line); this.bark = null } this.world.speaking = ui.dialogue.who; return }
-    if (!this.bark && this.barks.length) { const line = this.barks.shift(); this.bark = { line, t: 0, dur: 1.5 + line.text.length * 0.055 }; ui.bark(line); if (line.mood) this.world.nib.mood = line.mood }
+    if (ui.dialogue.active) { if (this.bark) { ui.bark(null); if (this.bark.t < (this.bark.line.keep ? Math.min(this.bark.dur, 1.2 + this.bark.line.text.length * 0.04) : 0.8)) this.barks.unshift({ ...this.bark.line, heard: this.bark.t }); this.bark = null } this.world.speaking = ui.dialogue.who; return }
+    if (!this.bark && this.barks.length) { const line = this.barks.shift(); const dur = 1.5 + line.text.length * 0.055; const t = line.heard ?? 0; /* cut short by talk: it goes on where it was, with time to find it again */ this.bark = { line, t, n: Math.floor(t * 38), dur: Math.max(dur, t && t + 1.6) }; ui.bark(line); if (line.mood) this.world.nib.mood = line.mood }
     if (this.bark) {
       const b = this.bark
       b.t += dt

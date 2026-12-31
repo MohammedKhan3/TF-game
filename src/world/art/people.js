@@ -10,6 +10,11 @@ export const PEOPLE = {
   thole: { name: 'Casimir Thole', color: '#d9b44a', coat: '#3a2750', skin: '#b98f74', hair: '#c9c4bc' },
   idony: { name: 'Idony Marsh', color: '#b7a6e8', coat: '#4a5a78', skin: '#7a4a35', hair: '#4b3a38' },
   slate: { name: 'The slate', color: '#4fe3d0' },
+  // Small Hours
+  tamsin: { name: 'Tamsin Rusk', color: '#ffa36b', coat: '#3f5f52', skin: '#c98d68', hair: '#7a2f1c', town: true, scarf: '#d8743a' },
+  wenna: { name: 'Wenna Pike', color: '#9fc4ff', coat: '#3a4468', skin: '#5f3a2a', hair: '#1f1a1c', town: true, scarf: '#9fb7e0' },
+  joss: { name: 'Joss Arkwright', color: '#e3d37a', coat: '#6a5a34', skin: '#e0b48f', hair: '#b88a3e', town: true, scarf: '#4a6a4e' },
+  child: { name: 'On the rota tonight', color: '#f4c6d2', coat: '#8a4a5e', skin: '#a86f4e', hair: '#2f211c', town: true, scarf: '#ffd98a', size: 0.72 },
 }
 
 /** Figure about 1.1 player heights tall, feet at (x, y). o: {face, t, talk (0..1), pose} */
@@ -21,7 +26,7 @@ export function drawPerson(g, who, x, y, o = {}) {
   const nod = (o.talk ?? 0) * Math.sin(t * 17) * 0.8
   g.save()
   g.translate(x, y)
-  g.scale(f, 1)
+  g.scale(f * (P.size ?? 1), P.size ?? 1)
   g.lineCap = g.lineJoin = 'round'
   const coat = (pts, c = P.coat) => { curve(g, pts, true); g.fillStyle = linear(g, -14, 0, 14, 0, [shade(c, -0.4), c, shade(c, 0.22)]); g.fill(); g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = 0.9; g.stroke() }
   const boots = c => { g.fillStyle = c; rr(g, -8, -5, 8, 5, 2); g.fill(); rr(g, 1, -5, 9, 5, 2); g.fill() }
@@ -58,6 +63,13 @@ export function drawPerson(g, who, x, y, o = {}) {
     coat([[-10, -5], [-9, -20], [-8, -36 + br], [0, -39 + br], [8, -36 + br], [8, -20], [10, -5], [0, -6]])
     g.strokeStyle = '#2f2430'; g.lineWidth = 2; line(g, 6, -37, -8, -18); g.fillStyle = '#6b4a34'; rr(g, -13, -20, 10, 9, 2); g.fill()
     arm(6, -34, 10, -20, P.coat); face(1.5, -45 + br + nod, 5.8); g.fillStyle = P.hair; curve(g, [[-5, -44 + br + nod], [-7, -52 + br + nod], [2, -54 + br + nod], [8, -50 + br + nod], [3, -49 + br + nod], [-2, -46 + br + nod], [-6, -36 + br + nod]], true); g.fill(); g.strokeStyle = '#b8b0b8'; g.lineWidth = 1; line(g, -2, -53 + br + nod, 4, -51 + br + nod)
+  } else if (P.town) { // neighbours: a good coat, a scarf somebody made, hair they did themselves
+    boots('#241a16')
+    coat([[-10, -4], [-10, -20], [-8, -36 + br], [0, -39 + br], [8, -36 + br], [9, -20], [10, -4], [0, -5]])
+    arm(6, -34, 11, -21 - (o.talk ?? 0) * 4, P.coat); g.fillStyle = P.skin; dot(g, 11.4, -20 - (o.talk ?? 0) * 4, 2.2)
+    face(1.4, -45 + br + nod, 5.8); g.fillStyle = P.hair; curve(g, [[-5, -43 + br + nod], [-6.5, -51 + br + nod], [1, -53.5 + br + nod], [8, -49.5 + br + nod], [2, -48.4 + br + nod], [-2, -45 + br + nod]], true); g.fill()
+    if (who === 'tamsin') { dot(g, -6, -52 + br + nod, 3.4) } else if (who === 'wenna') { g.fillStyle = P.scarf; curve(g, [[-7, -46 + br + nod], [-6, -54 + br + nod], [2, -56 + br + nod], [8, -50 + br + nod], [1, -50 + br + nod]], true); g.fill() } else if (who === 'joss') { curve(g, [[2, -41 + br + nod], [7, -43 + br + nod], [5, -36 + br + nod]], true); g.fill() } else { for (const d of [-6, 5]) dot(g, d, -50 + br + nod, 3) }
+    g.strokeStyle = P.scarf; g.lineWidth = 4.4; g.beginPath(); g.moveTo(-6, -38 + br); g.quadraticCurveTo(1, -35 + br, 7, -39 + br); g.stroke(); g.lineWidth = 3.4; line(g, -4, -37 + br, -7, -26 + br)
   }
   g.restore()
 }
@@ -132,6 +144,15 @@ export function drawPortrait(g, who, t, talk = 0, mood = 'calm') {
   } else if (who === 'idony') {
     body([[18, 168], [30, 128], [60, 114], [100, 114], [130, 128], [144, 168]], P.coat); g.strokeStyle = '#2f2430'; g.lineWidth = 8; line(g, 112, 116, 60, 168)
     fill([[44, 84 + nod], [40, 44 + nod], [76, 26 + nod], [114, 42 + nod], [116, 66 + nod], [70, 60 + nod], [54, 122 + nod], [36, 122 + nod]], shade(P.hair, -0.25)); head(82, 78 + nod, 29, 33, 0.9); fill([[50, 78 + nod], [50, 42 + nod], [84, 30 + nod], [114, 48 + nod], [98, 58 + nod], [74, 50 + nod], [58, 66 + nod]], P.hair); g.strokeStyle = '#b8b0b8'; g.lineWidth = 3; g.beginPath(); g.moveTo(74, 34 + nod); g.quadraticCurveTo(92, 38 + nod, 106, 52 + nod); g.stroke()
+  } else if (P.town) {
+    const small = who === 'child' ? 14 : 0
+    body([[16 + small, 168], [28 + small, 130], [58, 116 + small], [102, 116 + small], [132 - small, 130], [146 - small, 168]], P.coat)
+    fill([[48, 80 + nod], [46, 46 + nod], [76, 30 + nod], [112, 46 + nod], [112, 70 + nod], [70, 62 + nod], [56, 104 + nod]], shade(P.hair, -0.25)); if (who === 'tamsin') { g.fillStyle = P.hair; dot(g, 52, 36 + nod, 15) } if (who === 'child') { g.fillStyle = P.hair; dot(g, 48, 48 + nod, 13); dot(g, 112, 46 + nod, 12) }
+    head(82, 80 + nod, 28 - small / 4, 32 - small / 4, 0.95); fill([[52, 74 + nod], [54, 44 + nod], [84, 33 + nod], [112, 50 + nod], [92, 56 + nod], [68, 54 + nod]], P.hair)
+    if (who === 'wenna') fill([[46, 66 + nod], [50, 34 + nod], [84, 20 + nod], [114, 42 + nod], [108, 54 + nod], [70, 50 + nod]], P.scarf)
+    if (who === 'joss') { fill([[72, 104 + nod], [88, 100 + nod], [106, 100 + nod], [98, 120 + nod], [84, 122 + nod]], P.hair) }
+    if (who === 'tamsin') { g.fillStyle = alpha('#3a1c10', 0.35); dot(g, 66, 94 + nod, 4) }
+    g.strokeStyle = shade(P.scarf, -0.35); g.lineWidth = 20; g.beginPath(); g.moveTo(48, 122); g.quadraticCurveTo(82, 142, 114, 120); g.stroke(); g.strokeStyle = P.scarf; g.lineWidth = 15; g.stroke()
   }
   g.globalCompositeOperation = 'lighter'
   glow(g, 150, 30, 90, c, 0.2)

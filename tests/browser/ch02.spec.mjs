@@ -24,15 +24,14 @@ function climber(t, k) {
   }
 }
 
-export async function chapterTwo(t, { name = 'ch02' } = {}) {
+export async function chapterTwo(t, { name = 'ch02', begun = false } = {}) {
   const { page, state, step, type, output, until, shot, assert, hold } = t
   const k = hands(t)
   const fling = climber(t, k)
   const show = n => shot(`${name}-${n}`)
   const append = async text => { await page.keyboard.press('Control+End'); await page.keyboard.type(text) }
   const manual = !!process.env.MANUAL // quicker while writing the test: game time by hand, keys as ever
-  await t.load({ manual })
-  await page.evaluate(() => window.__game.start('ch02', { fresh: true }))
+  if (!begun) { await t.load({ manual }); await page.evaluate(() => window.__game.start('ch02', { fresh: true })) }
   await step(3200)
   await show('01-glade')
 
@@ -197,6 +196,8 @@ export async function chapterTwo(t, { name = 'ch02' } = {}) {
   s = await state()
   for (const c of ['providers', 'validate', 'data-sources']) assert.ok(s.mastery[c]?.mark >= 1, `${c} was shown`)
 }
+export const journey = (t, o) => chapterTwo(t, o)
+
 export default test => {
   test('a new player can play chapter 2 from its first line to its end with keys alone', { limit: 420_000, rate: 1, sharp: true }, t => chapterTwo(t))
 }

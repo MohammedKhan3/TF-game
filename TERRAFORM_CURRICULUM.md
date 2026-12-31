@@ -600,7 +600,7 @@ Put these in an in-game "How this differs from real Terraform" page, reachable f
 | Numbers have about 16 digits; dividing by zero is an error | "Real Terraform calculates with far more digits." |
 | Of several syntax errors in a file only the first is reported; errors that the real CLI repeats (structural ones in `init`, stray labels, two references to a nameless `var`) are printed once | Say so |
 | Request numbers in S3 messages are invented; among equally close command names the real suggestion is random | Say so |
-| `ls`, `cat` and `cd` cannot be chained on the slate | Say so |
+| The slate's shell knows only `terraform`, `ls`, `cat`, `cd`, `clear` and `help`; no pipes or redirection | Say so |
 | Help texts and the `-json` records are shorter; `terraform console EXPR` is an addition | Say so |
 
 The player reads these in `src/content/differences.js`. `node tools/differential.mjs` compares the simulator with the real CLI on several hundred scenarios, among them the puzzles of every chapter rewritten with `terraform_data`, and fails on any difference that is not listed there as disclosed.

@@ -192,4 +192,4 @@ export const CINEMATICS = {
     g.restore()
   } }] },
 }
-export { INK }
+export { INK, at as riseAt, lampPoints, land, night, ridge, ridge2, terraces, throughScope, twoUnder }

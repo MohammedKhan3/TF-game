@@ -9,6 +9,7 @@ import { theme } from '../content/palettes.js'
 import { Backdrop } from './art/sky.js'
 import { Caretaker, slateGlow } from './art/caretaker.js'
 import { Nib } from './art/nib.js'
+import { Labels } from './labels.js'
 import { PROPS } from './art/props.js'
 import { edgesOf, layFloor, paintLadder, paintOneWay, paintTerrain } from './art/terrain.js'
 import { ENTITIES, entityRect, test } from './entities.js'
@@ -45,6 +46,7 @@ export class World {
     this.lighting = new Lighting()
     this.art = new Caretaker()
     this.nib = new Nib()
+    this.labels = new Labels()
     this.wind = 0
     this.nearest = null
     this.speaking = null
@@ -450,9 +452,11 @@ export class World {
     g.save()
     g.scale(cam.zoom, cam.zoom)
     g.translate(-cam.x, -cam.y)
-    for (const s of this.sockets) if (s.ghost && near(s.bounds(), 200)) { g.globalAlpha = this.stale ? 0.4 : 1; s.drawGhost(g, th, t, cam.zoom, !ui.reduced); g.globalAlpha = 1 }
+    this.labels.begin(cam, ui.scale)
+    const faint = this.stale ? 0.4 : 1
+    for (const s of this.sockets) if (s.ghost && near(s.bounds(), 200)) { g.globalAlpha = faint; s.drawGhost(g, th, t, this.labels, !ui.reduced, faint); g.globalAlpha = 1 }
     for (const d of this.liveDecor) if (PROPS[d.type].glint && d.shown !== false && near(this.propBox(d), 60)) { g.save(); PROPS[d.type].glint(g, d, th, t, this); g.restore() }
-    for (const s of this.sockets) if (s.ghost && s.type === 'reach_lamp') this.drawReach(g, s, cam.zoom)
+    for (const s of this.sockets) if (s.ghost && s.type === 'reach_lamp') this.drawReach(g, s, cam.zoom, this.labels)
     for (const r of this.reads) readRing(g, r.at?.x ?? this.nib.x, r.at?.y ?? this.nib.y, r.t, !ui.reduced)
     this.bursts.draw(g, true)
     if (this.ruler) this.drawMeasure(g, this.ruler)
@@ -460,6 +464,7 @@ export class World {
     g.restore()
     if (this.weather) this.outdoors(g, cam, () => this.weather.draw(g, cam, true))
     if (!ui.covered) this.backdrop.front(g, cam, this.bounds)
+    this.write(g, dt, ui)
     if (this.chunks.size > 60) for (const [k, c] of this.chunks) if (this.chunkUse - c.used > 600) this.chunks.delete(k)
   }
   /** Spends spare time painting chunks that will be needed soon. */
@@ -515,8 +520,28 @@ export class World {
       g.globalAlpha = 1
     }
   }
+  /** Gives every label a place and draws it, above everything else in the world. */
+  write(g, dt, ui) {
+    const { labels, camera: cam } = this
+    if (!labels.list.length) { labels.layout(dt, { w: cam.w, free: cam.h }); return }
+    const at = (b, k) => { const [x, y] = labels.view(b.x, b.y); return { x, y, w: b.w * cam.zoom, h: b.h * cam.zoom, k } }
+    const soft = []
+    for (const s of this.sockets) {
+      if (s.ghost) for (const b of [s.ghost.before, s.ghost.after]) { if (b) { soft.push(at(b.geo.box, 0.07)); if (b.geo.ticks) soft.push(at({ x: b.geo.ticks.x, y: b.geo.ticks.y + 38, w: b.geo.ticks.w, h: 28 }, 0.02)) } }
+      else if (s.real) soft.push(at(s.real.geo.box, 0.006))
+    }
+    const p = this.player
+    soft.push(at({ x: p.x - 8, y: p.y - 6, w: p.w + 16, h: p.h + 8 }, 0.02), at({ x: this.nib.x - 16, y: this.nib.y - 18, w: 32, h: 34 }, 0.02))
+    const cards = []
+    for (const e of this.entities) { const c = !ENTITIES[e.type].hidden?.(e, this) && ENTITIES[e.type].card?.(e, this); if (c) cards.push(at(c)); else if (e.type === 'npc') soft.push(at({ x: e.x - 20, y: e.y - 60, w: 40, h: 62 }, 0.02)) }
+    labels.layout(dt, { w: cam.w, free: cam.h * (1 - Math.min(cam.cover, cam.coverT)), avoid: [...(ui.avoid ?? []), ...cards], soft, still: ui.reduced })
+    labels.draw(g)
+  }
   /** What a planned lamp would reach: its circle in tiles, and for every ledge whether it would hold. */
-  drawReach(g, s, zoom) {
+  drawReach(g, s, zoom, labels) {
+    let words = 0
+    // A word beside a thing: laid out with the others, or drawn at once when there is no layout. (x, y): middle of its base line.
+    const tag = (x, y, text, color, at) => (labels ? labels.add(g, { id: `${s.id}/${words++}`, at, rows: [text], color, small: true, k: Math.min(1, s.ghost.t * 1.6), want: (w, h) => [x, y + 4 * h / 15] }) : this.tag(g, x, y, text, color, u))
     const G = s.ghost
     const now = s.real?.geo.ring
     const next = G.kind === 'delete' ? null : G.after?.geo.ring
@@ -536,7 +561,7 @@ export class World {
       const d = c.x + next.r > this.bounds.x + this.bounds.w - 8 ? -1 : 1 // the ruler points into the level
       g.lineWidth = 1.5 * u; g.beginPath(); g.moveTo(c.x, c.y); g.lineTo(c.x + d * R, c.y); g.stroke()
       for (let i = 1; i <= tiles; i++) { g.beginPath(); g.moveTo(c.x + d * i * TILE, c.y - 4 * u); g.lineTo(c.x + d * i * TILE, c.y + 4 * u); g.stroke() }
-      this.tag(g, c.x, c.y + R + 16 * u, `reaches ${tiles}`, HOLDS, u)
+      tag(c.x, c.y + next.r + 16 * u, `reaches ${tiles}`, HOLDS, [c.x, c.y + next.r])
     }
     // Ledges that answer to this lamp
     const list = []
@@ -546,7 +571,7 @@ export class World {
       const col = l.on ? HOLDS : LIMP
       g.fillStyle = alpha(col, l.on ? 0.3 : 0.08); g.fillRect(l.x, l.y, l.w, 13)
       g.strokeStyle = col; g.lineWidth = (l.on ? 2.4 : 1.4) * u; g.setLineDash(l.on ? [] : [4 * u, 5 * u]); g.strokeRect(l.x, l.y, l.w, 13); g.setLineDash([])
-      this.tag(g, l.x + l.w / 2, l.on ? l.y - 7 * u : l.y + 13 + 14 * u, l.on ? '\u2713 holds' : '\u2715 stays soft', col, u)
+      tag(l.x + l.w / 2, l.on ? l.y - 7 * u : l.y + 13 + 14 * u, l.on ? '\u2713 holds' : '\u2715 stays soft', col, [l.x + l.w / 2, l.y + 6])
     }
     // One thing this lamp ought to light, named in the level: `target {at: [x, y] tiles, yes, no}`.
     const T = s.def.target
@@ -555,7 +580,7 @@ export class World {
       const on = !!next && Math.hypot(x - c.x, y - c.y) <= next.r
       const col = on ? HOLDS : LIMP
       g.strokeStyle = col; g.lineWidth = 2 * u; g.setLineDash(on ? [] : [4 * u, 5 * u]); g.strokeRect(x - 34, y - 14, 68, 32); g.setLineDash([])
-      this.tag(g, x - 34 - 62 * u, y + 6, on ? T.yes : T.no, col, u)
+      tag(x - 34 - 62 * u, y + 6, on ? T.yes : T.no, col, [x - 34, y + 2])
     }
     g.restore()
   }

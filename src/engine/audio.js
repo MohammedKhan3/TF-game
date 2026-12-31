@@ -10,6 +10,7 @@ const VOICES = {
   rusk: { f: 235, type: 'sawtooth', vary: 0.2, len: 0.045, bright: 1100 }, ottoline: { f: 340, type: 'sine', vary: 0.1, len: 0.06, bright: 1800 },
   thole: { f: 120, type: 'sawtooth', vary: 0.08, len: 0.075, bright: 700 }, idony: { f: 285, type: 'triangle', vary: 0.18, len: 0.055, bright: 1500 },
 }
+const AIR = 2.8 // a band cut out of noise is about 9 dB quieter than a tone of the same peak
 const SURFACE = { stone: [900, 0.9], ash: [500, 1.4], wood: [320, 0.8], metal: [1700, 0.6], grass: [700, 1.5], snow: [1100, 1.7], water: [600, 1.2] }
 
 export class AudioEngine {
@@ -19,8 +20,14 @@ export class AudioEngine {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); return }
     const AC = globalThis.AudioContext ?? globalThis.webkitAudioContext
     if (!AC) return
-    try { this.ctx = new AC() } catch { return }
-    const c = this.ctx
+    let c
+    try { c = new AC() } catch { return }
+    this.wire(c)
+  }
+  /** Builds the desk on a context. `offline`: a test renders into a buffer; such a context never says "running" while things are scheduled. */
+  wire(c, offline = false) {
+    this.ctx = c
+    this.offline = offline
     this.out = c.createDynamicsCompressor()
     this.out.connect(c.destination)
     this.master = c.createGain()
@@ -51,7 +58,7 @@ export class AudioEngine {
     this.master.gain.setTargetAtTime(this.muted ? 0 : this.vol.master, t, 0.05)
     for (const n in this.bus) this.bus[n].gain.setTargetAtTime(this.vol[n], t, 0.05)
   }
-  get ready() { return this.ctx && this.ctx.state === 'running' && !this.muted }
+  get ready() { return this.ctx && (this.offline || this.ctx.state === 'running') && !this.muted }
 
   // --- building blocks
   env(g, t, a, peak, d) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d) }
@@ -87,7 +94,7 @@ export class AudioEngine {
     if (f2) b.frequency.exponentialRampToValueAtTime(f2, at + a + d)
     b.Q.value = q
     const g = c.createGain()
-    this.env(g, at, a, v, d)
+    this.env(g, at, a, bus === 'sfx' ? v * AIR : v, d)
     s.connect(b); b.connect(g); g.connect(this.bus[bus])
     if (wet) { const w = c.createGain(); w.gain.value = wet * this.vol[bus]; g.connect(w); w.connect(this.verb) }
     s.start(at, Math.random())
@@ -107,7 +114,7 @@ export class AudioEngine {
       case 'interact': this.tone({ f: 520, d: 0.07, v: 0.08, type: 'triangle' }); this.tone({ f: 780, t: 0.05, d: 0.12, v: 0.07, type: 'triangle', wet: 0.2 }); break
       case 'open': this.noise({ f: 300, f2: 1600, d: 0.22, v: 0.08 }); [392, 587].forEach((f, i) => this.tone({ f, t: i * 0.06, d: 0.25, v: 0.05, wet: 0.3 })); break
       case 'close': this.noise({ f: 1600, f2: 300, d: 0.18, v: 0.07 }); this.tone({ f: 392, f2: 294, d: 0.18, v: 0.05 }); break
-      case 'type': this.noise({ f: 2600 + Math.random() * 1200, q: 2, d: 0.018, v: 0.04 }); break
+      case 'type': this.noise({ f: 2600 + Math.random() * 1200, q: 2, d: 0.022, v: 0.07 }); break
       case 'tick': this.tone({ f: 900, d: 0.03, v: 0.04, type: 'square', cut: 2400 }); break
       case 'plan': [523, 659, 784, 988, 1175].forEach((f, i) => this.tone({ f, t: i * 0.055, a: 0.03, d: 0.7, v: 0.045, wet: 0.8 })); this.noise({ f: 5200, q: 3, a: 0.2, d: 0.8, v: 0.02, wet: 0.6 }); break
       case 'whoosh': this.noise({ f: 350, f2: 1400, a: 0.06, d: 0.16, v: 0.06 }); break
@@ -117,6 +124,7 @@ export class AudioEngine {
       case 'error': this.tone({ f: 196, d: 0.18, v: 0.1, type: 'triangle' }); this.tone({ f: 185, t: 0.11, d: 0.32, v: 0.1, type: 'triangle', wet: 0.2 }); break
       case 'ok': this.tone({ f: 587, d: 0.12, v: 0.06, type: 'triangle' }); this.tone({ f: 880, t: 0.08, d: 0.3, v: 0.06, type: 'triangle', wet: 0.4 }); break
       case 'pickup': [659, 880, 1319].forEach((f, i) => this.tone({ f, t: i * 0.06, d: 0.35, v: 0.06, wet: 0.5 })); break
+      case 'paper': this.noise({ f: 2400, f2: 3800, q: 0.8, a: 0.02, d: 0.13, v: 0.09 }); this.noise({ f: 1700, q: 1.2, t: 0.12, a: 0.01, d: 0.09, v: 0.05 }); break
       case 'checkpoint': [440, 554, 659].forEach((f, i) => this.tone({ f, t: i * 0.1, a: 0.02, d: 0.8, v: 0.05, wet: 0.7 })); break
       case 'lamp': this.noise({ f: 1200, f2: 3000, d: 0.12, v: 0.06 }); this.tone({ f: 523, a: 0.05, d: 1.1, v: 0.07, wet: 0.7 }); break
       case 'fall': this.tone({ f: 300, f2: 70, d: 0.6, v: 0.09, type: 'triangle', wet: 0.4 }); break
@@ -127,7 +135,7 @@ export class AudioEngine {
       case 'secret': [784, 988, 1175, 1568].forEach((f, i) => this.tone({ f, t: i * 0.13, a: 0.02, d: 0.9, v: 0.05, wet: 0.8 })); this.noise({ f: 2600, f2: 3400, q: 9, a: 0.5, d: 1.2, v: 0.03, wet: 0.6 }); break
       case 'gust': this.noise({ f: 260, f2: 900, q: 1.2, a: 0.5, d: 1.5, v: 0.09, wet: 0.3 }); break
       case 'cloth': this.noise({ f: 420, f2: 190, q: 0.9, a: 0.02, d: 0.22, v: 0.16 }); this.noise({ f: 1300, q: 1.4, t: 0.05, d: 0.09, v: 0.05 }); break
-      case 'hint': this.tone({ f: 1175, d: 0.05, v: 0.035, type: 'triangle' }); this.tone({ f: 1175, t: 0.18, d: 0.05, v: 0.03, type: 'triangle' }); break
+      case 'hint': this.tone({ f: 1175, d: 0.07, v: 0.08, type: 'triangle' }); this.tone({ f: 1175, t: 0.18, d: 0.07, v: 0.07, type: 'triangle' }); break
       case 'note': this.tone({ f: o.f ?? 262, t: o.t ?? 0, a: 0.008, d: o.long ? 2.6 : 0.9, v: 0.11, type: 'triangle', cut: 2600, wet: 0.8 }); this.tone({ f: (o.f ?? 262) * 2.003, t: o.t ?? 0, a: 0.004, d: 0.4, v: 0.03, wet: 0.8 }); break
       case 'bell': this.tone({ f: 294, a: 0.004, d: 4.2, v: 0.14, wet: 0.9 }); this.tone({ f: 811, a: 0.003, d: 2.2, v: 0.035, wet: 0.9 }); break
       default: break

@@ -57,6 +57,7 @@ export class Player {
     this.landing = 0
     this.assist = false
     this.dropThrough = null
+    this.left = null // the ledge the player walked off, until the next landing or jump
     this.airTime = 0
     this.events = []
     this.px = this.x
@@ -65,7 +66,7 @@ export class Player {
   }
   get cx() { return this.x + this.w / 2 }
   get feet() { return this.y + this.h }
-  place(x, feet) { this.x = x - this.w / 2; this.h = STAND; this.crouching = false; this.y = feet - this.h; this.px = this.x; this.py = this.y; this.vx = this.vy = 0; this.mode = 'air'; this.ground = null; this.grounded = false; this.stepOffset = 0 }
+  place(x, feet) { this.x = x - this.w / 2; this.h = STAND; this.crouching = false; this.y = feet - this.h; this.px = this.x; this.py = this.y; this.vx = this.vy = 0; this.mode = 'air'; this.ground = null; this.grounded = false; this.stepOffset = 0; this.left = null }
 
   update(dt, ctl, world) {
     this.px = this.x
@@ -94,6 +95,7 @@ export class Player {
     else if (ladder && !this.climbLock && (ctl.up || (ctl.down && (this.grounded ? ladder.y + ladder.h > this.feet + 8 : true)))) {
       if (!(ctl.up && this.grounded && ladder.y + 6 >= this.feet)) {
         this.mode = 'climb'
+        this.left = null
         this.setCrouch(false, world)
         if (ctl.down && this.grounded) this.y += 6
         this.vx = this.vy = 0
@@ -167,6 +169,7 @@ export class Player {
     this.coyote = 0
     this.grounded = false
     this.ground = null
+    this.left = null
     this.launched = false
     this.setCrouchFlag = false
     this.events.push({ type: 'jump' })
@@ -237,7 +240,8 @@ export class Player {
       } else if (overlap(this, s)) continue
       if (dy >= 0) { if (!hit || s.y < hit.y) hit = s } else { next.y = s.y + s.h; this.vy = 0; this.events.push({ type: 'bonk' }) }
     }
-    if (hit) { this.y = hit.y - this.h; this.vy = 0; this.grounded = true; this.ground = hit; return }
+    if (hit) { this.y = hit.y - this.h; this.vy = 0; this.grounded = true; this.ground = hit; this.left = null; return }
+    if (wasGround && this.ground) this.left = { solid: this.ground, y: this.ground.y }
     if (dy >= 0 && !this.letGo && this.catch(world)) return
     this.y = dy < 0 ? next.y : this.y + dy
     // Glue to descending steps and lifts so that walking down stairs stays grounded.
@@ -249,10 +253,10 @@ export class Player {
     }
     this.ground = null
   }
-  /** Ledges marked `grab` forgive a jump that is a hand's breadth too low or too short: the player pulls up onto them. */
+  /** Ledges marked `grab` forgive a jump that is a hand's breadth too low or too short: the player pulls up onto them. Nobody is pulled back onto one they just walked off. */
   catch(world) {
     const reach = { x: this.x - CATCH_X, y: this.y, w: this.w + CATCH_X * 2, h: this.h + 2 }
-    const s = world.solids(reach).find(q => q.grab && q !== this.dropThrough && overlap(reach, q) && this.feet - q.y > 0 && this.feet - q.y <= CATCH_Y)
+    const s = world.solids(reach).find(q => q.grab && q !== this.dropThrough && !(this.left && (q === this.left.solid || Math.abs(q.y - this.left.y) < 2)) && overlap(reach, q) && this.feet - q.y > 0 && this.feet - q.y <= CATCH_Y)
     if (!s) return false
     this.stepOffset += this.feet - s.y
     this.y = s.y - this.h

@@ -97,6 +97,7 @@ constraints, Cloud, Backend, state), `cli` (Workspace and commands), `index` (pu
 | `src/engine/{camera,particles,lighting,audio,input,util}.js` | View 540 units high, 16:9 to 21:9; weather and bursts; darkness mask and glows; all sound is synthesised |
 | `src/world/world.js` | A running level: geometry, entities, sockets, plan ghosts, step queue, draw order. Static layers are cached in 512 px chunks |
 | `src/world/sockets.js`, `structures.js` | A socket shows the cloud object of one type at one site. A structure draws and collides one resource type |
+| `src/world/labels.js` | Words on holograms: `begin`, `add`, `layout`, `draw`. Places all labels of a frame together, clear of each other and of `ui.taken()` |
 | `src/world/entities.js`, `art/props.js` | Registries of things with behaviour and of decor |
 | `src/world/director.js` | Triggers, scripts, dialogue lines, quests, puzzles, hints |
 | `src/world/hints.js` | When Nib offers a hint (90 s without progress, 3 equal errors, 3 applies, 3 falls) and which tier is said next |
@@ -107,6 +108,9 @@ constraints, Cloud, Backend, state), `cli` (Workspace and commands), `index` (pu
 | `src/save.js` | Three journeys (`SLOTS`, `selectSlot`, `listSlots`), versioned save (`SAVE_VERSION`, `MIGRATIONS`), memory fallback when storage is blocked |
 
 After a command: print, ghosts or animated steps, then `finish()`: goals, triggers (`ok:` / `error:` / `command` / `applied`), Nib's general remark if nobody spoke, save.
+A line with `;`, `&&`, `cd` or `cat` runs part by part: the slate starts one, and `finish()` calls `slate.proceed(exitCode)` for the next (`&&` stops at a failure; Ctrl-C drops the rest). A line of terraform alone goes whole to `game.exec`.
+Running scripts and `keep` remarks are saved by name and position and go on after a reload (`director.remaining()` / `recall()`). The step in hand is done again, except `event`, which is never repeated.
+`audio.unlock()` calls `wire(ctx)`; the tests pass an `OfflineAudioContext` to the same function, so they measure the sound the player hears.
 Socket collision exists only for real, assembled objects. Ghosts never collide.
 
 ## Level files
@@ -146,6 +150,8 @@ Attributes become tiles only in `content/configs/geometry.js` (`shapes`), for re
 - `npm start [port]` serves the sources. `npm run build` writes `dist/index.html`: one file, no requests, works from `file://` and in a sandboxed frame. The bundler needs `import`/`export` at the start of a line and no import cycles.
 - `npm run test:browser -- [filter]` runs `tests/browser/*.spec.mjs`; page errors, console warnings and outside requests fail a test. Screenshots: `tests/browser/out/`.
 - Tests run in four browsers side by side (`--jobs=N`), longest first. `step(ms)` waits on the game's clock, so a loaded machine makes a test slower, not different. `game.rate` speeds that clock up (3 by default in tests); options `{ rate: 1, sharp: true }` give real time and full resolution, as the two chapter 1 playthroughs use. After `page.reload()` call `ready()`.
+- `npm run test:saga` plays the whole story on one save (`SAGA_TO=ch03` stops early). It is long and not part of `test:browser`. A chapter joins by exporting `journey(t, {begun})` from its `chNN.spec.mjs`.
+- By subject: `polish` (labels, shell lines, ledges, remarks, idle HUD), `reload` (leaving in the middle of a scene), `audio` (every piece and effect rendered offline; `SHOW=1` prints levels), `touch` (chapters 2 to 6 at 844x390 and 390x844).
 
 ## Browser-test hooks
 `window.__game` exposes: `state()` (serialisable snapshot: scene, chapter, player{x,y,vx,vy,grounded}, flags, quest, inventory, dialogue,

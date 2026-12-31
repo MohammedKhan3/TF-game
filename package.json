@@ -9,6 +9,7 @@
     "build": "node tools/build.mjs",
     "test": "node --test tests/unit/*.test.mjs",
     "test:browser": "node tests/browser/run.mjs",
+    "test:saga": "node tests/browser/run.mjs --saga --jobs=1",
     "test:all": "npm test && npm run test:browser"
   }
 }
