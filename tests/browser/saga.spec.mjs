@@ -10,7 +10,8 @@ export default test => {
   test('one save from New Game through every chapter', { limit: 3_600_000, rate: 1 }, async t => {
     const { page, state, step, until, assert } = t
     const chapterShot = t.shot
-    t.shot = async () => {} // the chapters' own tests take their pictures
+    // The chapters' own tests take their pictures; here only the very last cards, which sum up a whole save.
+    t.shot = async name => { if (/^ch08-6\d/.test(name)) await chapterShot(`saga-${name}`) }
     const profile = () => page.evaluate(() => { const g = window.__game.game; const p = g.profile; return { current: p.current, journal: [...p.journal], lore: [...p.lore], achievements: [...p.achievements], mastery: Object.fromEntries(Object.entries(p.mastery).map(([k, v]) => [k, v.mark])), done: Object.keys(p.chapters).filter(c => p.chapters[c].done), open: g.levels.filter(l => l.number && g.isUnlocked(l)).map(l => l.id), levels: g.levels.filter(l => l.number && !l.hidden).map(l => l.id), titles: Object.fromEntries(g.levels.map(l => [l.id, l.title])) } })
     const played = []
     let before = null

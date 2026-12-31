@@ -459,8 +459,10 @@ export class Game {
     requestAnimationFrame(t => this.frame(t))
     if (this.manual) return
     const dt = clamp((now - this.stamp) / 1000, 0, 0.1) * (this.rate ?? 1) // rate: tests may run the clock faster
+    this.clock = { to: now, per: dt ? (now - this.stamp) / dt : 0 } // where this frame ends, and how many ms of key presses a second of the game stands for
     this.stamp = now
     this.tick(dt)
+    this.clock = null
     this.perf.frames++
     this.perf.since ??= now
     if (now - this.perf.since > 1000) { this.perf.fps = Math.round(this.perf.frames * 1000 / (now - this.perf.since)); this.perf.frames = 0; this.perf.since = now; this.perf.worst = 0; this.adapt() }
@@ -493,10 +495,10 @@ export class Game {
     const w = this.world
     if (this.fade !== this.fadeGoal) { this.fade = this.fade < this.fadeGoal ? Math.min(this.fadeGoal, this.fade + dt * 3.4) : Math.max(this.fadeGoal, this.fade - dt * 1.9); if (this.fade === this.fadeGoal && this.fadeThen) { const f = this.fadeThen; this.fadeThen = null; f() } }
     this.audio.update()
-    if (this.cinematic) { this.updateCinematic(dt); return }
+    if (this.cinematic) { this.input.sync(); this.updateCinematic(dt); return }
     if (this.dirty) { this.dirty -= dt; if (this.dirty <= 0) { this.dirty = 0; this.save() } }
     const paused = this.ui.modal && this.mode === 'play'
-    if (paused) return
+    if (paused) { this.input.sync(); return }
     if (this.mode === 'play') {
       this.stats.seconds += dt
       this.director.update(dt)
@@ -505,8 +507,8 @@ export class Game {
       this.ui.slate.update(dt)
     } else if (this.mode === 'title') this.titleLoop(dt)
     const frozen = this.mode !== 'play' || this.ui.dialogue.active || this.ui.slate.open || this.director.blocking || w.dropping || this.fade > 0.9
-    this.acc = Math.min(this.acc + dt, 0.12)
-    let pressed = !frozen && this.input.take('jump')
+    this.acc = Math.min(this.acc + dt, STEP + Math.max(dt, 0.1))
+    const pressed = !frozen && this.input.jumping
     if (!frozen && this.input.take('interact')) w.use()
     if (frozen) this.input.clear()
     // Toggled actions let go by themselves: crouching ends with a jump or a ladder, sailing when the feet are back on the ground.
@@ -514,10 +516,9 @@ export class Game {
     if (this.input.toggles.jump && w.player.grounded && !pressed && !w.inGust) this.input.release('jump')
     while (this.acc >= STEP) {
       const i = this.input
-      const ctl = frozen ? NO_CTL : { left: i.held('left'), right: i.held('right'), up: i.held('up'), down: w.player.grounded ? i.held('down') : i.raw('down'), jump: i.held('jump'), jumpPressed: pressed }
-      w.step(STEP, ctl)
-      pressed = false
       this.acc -= STEP
+      const jumpPressed = !frozen && i.play(this.clock ? this.clock.to - this.acc * this.clock.per : Infinity)
+      w.step(STEP, frozen ? NO_CTL : { left: i.at('left'), right: i.at('right'), up: i.at('up'), down: w.player.grounded ? i.at('down') : i.raw('down'), jump: i.at('jump'), jumpPressed })
     }
     if (this.mode === 'play') { this.idle = Math.abs(w.player.vx) > 5 || this.ui.slate.open || this.ui.dialogue.active ? 0 : this.idle + dt; if (this.idle > 60) { this.idle = -240; this.director.emit('idle'); if (!this.director.scripts.length) this.director.speak('sys.nib.idle') } }
     // Hold Q: Nib measures the next gap or wall.
@@ -606,7 +607,7 @@ export class Game {
   state() {
     const w = this.world
     const d = this.director
-    return { time: this.time, held: !!d?.blocking || this.fade > 0, scene: this.cinematic ? 'cinematic' : this.mode, chapter: this.level.id, ...w.summary(), flags: { ...w.flags }, taken: { ...w.taken }, quest: d?.quest ?? null, questText: d?.questText ?? null, hintReady: d?.hints.ready ?? false, keys: this.ui.tutor.id, wear: { coat: w.art.coat, slate: w.art.slate }, mastery: { ...this.profile.mastery }, achievements: [...this.profile.achievements], solved: [...(d?.solved ?? [])], inventory: this.found.map(f => f.id), journal: [...this.profile.journal], lore: [...this.profile.lore], dialogue: this.ui.dialogue.lines ? { who: this.ui.dialogue.lines[this.ui.dialogue.i]?.who, text: this.ui.dialogue.full, i: this.ui.dialogue.i, of: this.ui.dialogue.lines.length } : null, bark: d?.bark?.line.text ?? null, measure: w.ruler ? w.ruler.tiles : null, prompt: w.nearest ? w.promptText : null, slate: { open: this.ui.slate.open, file: this.ui.slate.file, awaiting: this.ui.slate.awaiting?.kind ?? null, busy: this.busy }, menu: this.ui.stack.map(s => s.id), camera: { x: Math.round(w.camera.x), y: Math.round(w.camera.y), zoom: Number(w.camera.zoom.toFixed(3)), w: this.view.w, h: this.view.h, free: this.view.h * (1 - w.camera.cover) }, stats: { ...this.stats }, fade: this.fade, fps: this.perf.fps, draw: Number(this.perf.draw.toFixed(2)), activeWs: this.activeWs, level: { w: w.size.w, h: w.size.h } }
+    return { time: this.time, held: !!d?.blocking || this.fade > 0, scene: this.cinematic ? 'cinematic' : this.mode, chapter: this.level.id, ...w.summary(), flags: { ...w.flags }, taken: { ...w.taken }, quest: d?.quest ?? null, questText: d?.questText ?? null, hintReady: d?.hints.ready ?? false, keys: this.ui.tutor.id, wear: { coat: w.art.coat, slate: w.art.slate }, mastery: { ...this.profile.mastery }, achievements: [...this.profile.achievements], solved: [...(d?.solved ?? [])], inventory: this.found.map(f => f.id), journal: [...this.profile.journal], lore: [...this.profile.lore], dialogue: this.ui.dialogue.lines ? { who: this.ui.dialogue.lines[this.ui.dialogue.i]?.who, text: this.ui.dialogue.full, i: this.ui.dialogue.i, of: this.ui.dialogue.lines.length } : null, bark: d?.bark?.line.text ?? null, measure: w.ruler ? w.ruler.tiles : null, prompt: w.nearest ? w.promptText : null, slate: { open: this.ui.slate.open, file: this.ui.slate.file, awaiting: this.ui.slate.awaiting?.kind ?? null, busy: this.busy, printing: this.ui.slate.pending.length > 0 }, menu: this.ui.stack.map(s => s.id), camera: { x: Math.round(w.camera.x), y: Math.round(w.camera.y), zoom: Number(w.camera.zoom.toFixed(3)), w: this.view.w, h: this.view.h, free: this.view.h * (1 - w.camera.cover) }, stats: { ...this.stats }, fade: this.fade, fps: this.perf.fps, draw: Number(this.perf.draw.toFixed(2)), activeWs: this.activeWs, level: { w: w.size.w, h: w.size.h } }
   }
 }
 export { damp }

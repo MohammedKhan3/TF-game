@@ -1,36 +1,58 @@
 // Chapter 1 as a player plays it, in real time: every action is a real key press, and the test only reads state and waits.
 const T = 32
 
-export function hands({ page, state, step, hold, skipTalk, type, assert, until }) {
+export function hands({ page, state, step, hold, keys, note, skipTalk, type, assert, until }) {
   const pos = async () => { const { player } = await state(); return { x: player.x / T, y: player.y / T, grounded: player.grounded } }
   const h = {
     pos,
-    /** Walks to a column, answering talk on the way. */
+    /** Walks to a column, answering talk on the way. Looks where the feet are after every stretch; hops over what stands in the way. */
     async walk(x, near = 0.35) {
       let stuck = 0
-      for (let i = 0; i < 90; i++) {
+      let hops = 0
+      for (let i = 0, waited = 0; i < 90 && waited < 400;) {
         const s = await state()
         if (s.dialogue) { await skipTalk(); continue }
+        if (s.held) { waited++; await step(100); continue } // a scene is holding the player still
+        i++
         const d = x - s.player.x / T
         if (Math.abs(d) < near) { await step(150); return }
-        await hold(d > 0 ? 'ArrowRight' : 'ArrowLeft', Math.min(320, Math.max(30, Math.abs(d) * 145)))
-        await step(40)
-        stuck = Math.abs((await state()).player.x - s.player.x) < 2 ? stuck + 1 : 0
-        if (stuck > 3) await step(300) // a scene is holding the player still
-        if (stuck > 24) break
+        const key = d > 0 ? 'ArrowRight' : 'ArrowLeft'
+        // Off at 2100 px/s2 up to 210 px/s, and to a stop at 2300: how long to hold for this far.
+        const ms = Math.abs(d) < 0.66 ? 126 * Math.sqrt(Math.abs(d)) : Math.abs(d) * 152
+        await hold(key, Math.min(420, ms))
+        await step(ms > 420 ? 30 : 110)
+        const e = await state()
+        stuck = Math.abs(e.player.x - s.player.x) < 2 && !e.held && !e.dialogue ? stuck + 1 : 0
+        if (stuck < 4) continue
+        if (++hops > 3) break
+        note(`hopped at ${(e.player.x / T).toFixed(1)}, ${(e.player.y / T).toFixed(1)} on the way to ${x}`)
+        await h.leap(key, { run: 60, up: 560 }); stuck = 0
       }
       throw new Error(`could not walk to ${x}: ${JSON.stringify(await pos())}`)
     },
     /** Jump, then steer. */
     async leap(key, { run = 0, up = 560 } = {}) {
-      if (run) { await page.keyboard.down(key); await step(run) }
-      await page.keyboard.down('Space')
-      await step(run ? 10 : 120)
-      if (!run) await page.keyboard.down(key)
-      await step(up)
-      await page.keyboard.up('Space'); await page.keyboard.up(key)
-      await until(s => s.player.grounded, { why: 'landing' })
+      const off = run ? run + 10 : 120
+      await keys([[0, 'down', run ? key : 'Space'], [run || 120, 'down', run ? 'Space' : key], [off + up, 'up', 'Space'], [off + up, 'up', key]])
+      await until(s => s.player.grounded, { why: 'landing', every: 30 })
       await step(200)
+    },
+    /**
+     * Up from footing to footing, from wherever the feet are. route: [y one stands on, x to leave from, key, how to leap].
+     * goal: a footing, or a test of {x, y}. `go` may leave the ground in another way. Whoever misses goes on from where they land; three misses are let pass, and told.
+     */
+    async climb(route, goal, { misses = 3, near = 0.25, go = q => h.leap(q[2], q[3]) } = {}) {
+      for (let missed = 0; ;) {
+        const { x, y } = await pos()
+        if (typeof goal === 'function' ? goal({ x, y }) : Math.abs(y - goal) < 0.12) return
+        const q = route.find(r => Math.abs(r[0] - y) < 0.12)
+        if (!q || missed > misses) throw new Error(`no way up to ${goal} (${missed} missed): ${JSON.stringify(await pos())}`)
+        await h.walk(q[1], near)
+        if (Math.abs((await pos()).y - y) > 0.12) { missed++; note(`slipped off ${y} at ${x.toFixed(1)}`); continue }
+        await go(q)
+        const to = (await pos()).y
+        if (to > y - 0.3) { missed++; note(`missed the jump from ${y} at ${q[1]}: now at ${to.toFixed(1)}`) }
+      }
     },
     /** Chapter 1 from its first line, past the opening. */
     async awake() { await page.evaluate(() => window.__game.start('ch01', { fresh: true })); await step(400); if ((await state()).scene === 'cinematic') await page.keyboard.press('Escape'); await until(s => s.dialogue, { why: 'Nib to speak' }); await skipTalk(); await h.settle() },
@@ -194,15 +216,7 @@ export async function chapterOne(t, { at, name = 'ch01' } = {}) {
   assert.equal(s.sockets.find(q => q.site === 'outpost-gorge').real.length, 12)
 
   // Up by the moss, ledge to ledge.
-  const ledge = async (from, key, y, o) => {
-    for (let i = 0; i < 4; i++) { await k.walk(from, 0.2); await k.leap(key, o); if (Math.abs((await k.pos()).y - y) < 0.1) return; if ((await k.pos()).y > y + 3.1) break }
-    throw new Error(`no footing at ${y}: ${JSON.stringify(await k.pos())}`)
-  }
-  await ledge(76.9, 'ArrowRight', 23, { up: 430 })
-  await ledge(78.4, 'ArrowLeft', 20, { up: 430 })
-  await ledge(76.6, 'ArrowRight', 17, { up: 430 })
-  await ledge(78.4, 'ArrowLeft', 14, { up: 430 })
-  await ledge(75.4, 'ArrowRight', 12, { run: 200, up: 600 })
+  await k.climb([[26, 76.9, 'ArrowRight', { up: 430 }], [23, 78.4, 'ArrowLeft', { up: 430 }], [20, 76.6, 'ArrowRight', { up: 430 }], [17, 78.4, 'ArrowLeft', { up: 430 }], [14, 75.4, 'ArrowRight', { run: 200, up: 600 }]], 12)
 
   // A gap, and its page is missing.
   await k.walk(88.5); await k.settle()

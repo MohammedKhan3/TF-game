@@ -16,7 +16,7 @@ export async function journey(t, { begun = false } = {}) {
   await shot('ch03-01-tube')
   await k.settle()
   assert.equal((await state()).quest, 'The dial is asking.')
-  await k.use(); await until(s => s.dialogue, { why: 'Thole again' }); await k.settle()
+  await k.walk(5.2); await k.use(); await until(s => s.dialogue, { why: 'Thole again' }); await k.settle()
   await k.walk(9.5); await k.use(); await k.settle()
   await k.walk(11.5); await k.use(); await k.settle(); await step(600)
   assert.ok((await state()).slate.open, 'the dock opens the slate after he has spoken')

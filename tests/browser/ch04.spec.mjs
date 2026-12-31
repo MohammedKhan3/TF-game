@@ -88,12 +88,8 @@ export async function journey(t, { begun = false } = {}) {
   assert.ok((await state()).solved.includes('names'))
   await until(s => /shelf by shelf/.test(s.quest ?? ''), { why: 'the way up', max: 25_000 })
   await k.close(); await k.settle(); await shot('ch04-08-all-lit')
-  const shelf = async (x, key, y, o = { run: 60, up: 480 }) => { for (let i = 0; i < 5; i++) { await k.walk(x, 0.25); await k.leap(key, o); const p = await k.pos(); if (Math.abs(p.y - y) < 0.2) return; if (p.y > y + 3.2) break } throw new Error(`no footing at ${y}: ${JSON.stringify(await k.pos())}`) }
-  await shelf(89.3, 'ArrowRight', 23, { up: 380 })
-  await shelf(91.4, 'ArrowRight', 20)
-  await shelf(94.6, 'ArrowLeft', 17)
-  await shelf(91.4, 'ArrowRight', 14)
-  await shelf(95, 'ArrowRight', 11, { run: 70, up: 560 })
+  const far = { run: 60, up: 480 }
+  await k.climb([[26, 89.3, 'ArrowRight', { up: 380 }], [23, 91.4, 'ArrowRight', far], [20, 94.6, 'ArrowLeft', far], [17, 91.4, 'ArrowRight', far], [14, 95, 'ArrowRight', { run: 70, up: 560 }]], 11)
   await k.walk(100.5); await k.settle()
   assert.ok((await state()).flags['passed:gallery'])
   await k.walk(101.7, 0.25); await k.use(); await k.read(); await k.settle()
@@ -180,9 +176,7 @@ export default test => {
     assert.ok((await state()).solved.includes('attic'))
     await k.close(); await k.settle()
     await t.teleport(101.5, 11); await step(300); await k.settle()
-    const up = async (x, key, y, up) => { for (let i = 0; i < 5; i++) { await k.walk(x, 0.2); await k.leap(key, { up }); if (Math.abs((await k.pos()).y - y) < 0.2) return } throw new Error(`no footing at ${y}: ${JSON.stringify(await k.pos())}`) }
-    await up(102.6, 'ArrowLeft', 8, 300)
-    await up(101.3, 'ArrowRight', 5, 560)
+    await k.climb([[11, 102.6, 'ArrowLeft', { up: 300 }], [8, 101.3, 'ArrowRight', { up: 560 }]], 5)
     await k.walk(107.4, 0.25); await k.settle(); await k.use(); await k.read(); await k.settle()
     await shot('ch04-20-attic')
     s = await state(); assert.ok(s.lore.includes('lore.ch4.letter'))

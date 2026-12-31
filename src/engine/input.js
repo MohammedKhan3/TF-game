@@ -15,6 +15,8 @@ export class Input {
     this.latch = {} // actions held by a first press until the next one (accessibility: toggle instead of hold)
     this.toggles = {}
     this.queue = []
+    this.edges = [] // keys that went down or up and that the physics has not come to yet: {a, on, t, jump}
+    this.seen = {} // what is down as far as the physics has come
     this.enabled = true
     this.lastDevice = globalThis.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'keyboard'
     this.bind()
@@ -30,8 +32,8 @@ export class Input {
       if (this.enabled || a === 'jump') e.preventDefault()
       if (!e.repeat) { this.down[a] = true; this.press(a, e) }
     })
-    target.addEventListener('keyup', e => { const a = this.map[e.code]; if (a) this.down[a] = false })
-    target.addEventListener('blur', () => { this.down = {}; this.touch = {} })
+    target.addEventListener('keyup', e => { const a = this.map[e.code]; if (a) { this.down[a] = false; this.edge(a, e.timeStamp) } })
+    target.addEventListener('blur', () => { this.down = {}; this.touch = {}; this.sync() })
   }
   /** custom: {action: code} from the settings; a rebound key replaces the first default and loses its old meaning. */
   bind(custom = {}) {
@@ -46,15 +48,29 @@ export class Input {
   listen(fn) { this.capture = fn }
   press(a, e) {
     if (this.enabled && this.toggles[a]) this.latch[a] = !this.latch[a]
-    if (this.onPress?.(a, e) !== true) this.queue.push(a)
+    const ours = this.onPress?.(a, e) !== true
+    if (ours && a !== 'jump') this.queue.push(a)
+    this.edge(a, e?.timeStamp, ours && a === 'jump')
   }
-  setTouch(a, on) { this.lastDevice = 'touch'; if (on && !this.touch[a]) this.press(a); this.touch[a] = on }
+  setTouch(a, on, t) { this.lastDevice = 'touch'; const was = !!this.touch[a]; this.touch[a] = on; if (on && !was) this.press(a, { timeStamp: t }); else if (was !== on) this.edge(a, t) }
+  edge(a, t = performance.now(), jump = false) { this.edges.push({ a, on: !!(this.down[a] || this.touch[a]), t, jump }) }
+  /**
+   * Brings the keys up to moment `t` (ms, as events are stamped); true when jump was pressed on the way. The physics calls it before
+   * every step, so a key counts from when it was pressed and for as long as it was held, however few frames a slow machine draws.
+   */
+  play(t) { let jump = false; while (this.edges.length && this.edges[0].t <= t) { const e = this.edges.shift(); this.seen[e.a] = e.on; jump ||= e.jump } return jump && this.enabled }
+  /** Has jump been pressed since the physics last looked? */
+  get jumping() { return this.enabled && this.edges.some(e => e.jump) }
+  /** Forgets how the keys came to be where they are. */
+  sync() { this.edges.length = 0; this.seen = {}; for (const m of [this.down, this.touch]) for (const a in m) if (m[a]) this.seen[a] = true }
   held(a) { return this.enabled && (this.toggles[a] ? !!this.latch[a] : !!(this.down[a] || this.touch[a])) }
-  /** Physically down, whatever the toggles say. */
-  raw(a) { return this.enabled && !!(this.down[a] || this.touch[a]) }
+  /** Held at the moment the physics has come to. */
+  at(a) { return this.enabled && !!(this.toggles[a] ? this.latch[a] : this.seen[a]) }
+  /** The same, whatever the toggles say. */
+  raw(a) { return this.enabled && !!this.seen[a] }
   release(a) { this.latch[a] = false }
   /** Takes one queued press of the action. */
   take(a) { const i = this.queue.indexOf(a); if (i < 0) return false; this.queue.splice(i, 1); return this.enabled }
-  clear() { this.queue.length = 0 }
-  reset() { this.down = {}; this.touch = {}; this.latch = {}; this.queue.length = 0 }
+  clear() { this.queue.length = 0; this.sync() }
+  reset() { this.down = {}; this.touch = {}; this.latch = {}; this.clear() }
 }

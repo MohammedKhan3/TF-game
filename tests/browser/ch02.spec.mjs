@@ -6,21 +6,29 @@ const T = 32
 function climber(t, k) {
   const { page, state, step, until } = t
   /** Hop onto a spore at column `x` (cap at row `top`), be thrown, steer with `key` to a footing at row `y`. */
-  return async function fling(x, top, key, y, { from = 0, stop, tries = 4, near = 0.2 } = {}) {
-    for (let i = 0; i < tries; i++) {
-      await k.walk(x, near)
-      await page.keyboard.down('Space'); await step(170); await page.keyboard.up('Space')
-      // The spore throws; steer at once, as a player with a thumb on the key does.
-      try { await until(() => page.evaluate(() => window.__game.game.world.chain > 0), { why: 'the throw', every: 15, max: 3000 }) } catch { continue }
-      if (from) await until(s => s.player.y / T < top - from, { why: 'the height', every: 15 })
-      if (key) await page.keyboard.down(key)
-      if (stop) { await until(s => s.player.x / T < stop || s.player.grounded, { why: 'far enough', every: 15 }); await page.keyboard.up(key) }
-      await until(s => (s.player.grounded && Math.abs(s.player.y / T - y) < 0.12) || (s.player.grounded && s.player.y / T > top + 0.5), { why: 'footing', every: 20 })
-      if (key) await page.keyboard.up(key)
-      await step(120)
-      if (Math.abs((await k.pos()).y - y) < 0.12) return
+  const jump = async ([, x, top, key, y, { from = 0, stop, near = 0.2 } = {}]) => {
+    await k.walk(x, near)
+    await page.keyboard.down('Space'); await step(170); await page.keyboard.up('Space')
+    // The spore throws; steer at once, as a player with a thumb on the key does.
+    try { await until(() => page.evaluate(() => window.__game.game.world.chain > 0), { why: 'the throw', every: 15, max: 3000 }) } catch { return }
+    if (from) await until(s => s.player.y / T < top - from, { why: 'the height', every: 15 })
+    if (key) await page.keyboard.down(key)
+    if (stop) { await until(s => s.player.x / T < stop || s.player.grounded, { why: 'far enough', every: 15 }); await page.keyboard.up(key) }
+    await until(s => (s.player.grounded && Math.abs(s.player.y / T - y) < 0.12) || (s.player.grounded && s.player.y / T > top + 0.5), { why: 'footing', every: 20 })
+    if (key) await page.keyboard.up(key)
+    await step(120)
+  }
+  /** From spore to spore: [y one stands on, column, cap row, key to steer with, footing row, how]. A miss goes on from where the feet land; three are let pass. */
+  return async function fling(route, goal) {
+    for (let missed = 0; ;) {
+      const { x, y } = await k.pos()
+      if (Math.abs(y - goal) < 0.12) return
+      const q = route.find(r => Math.abs(r[0] - y) < 0.12)
+      if (!q || missed > 3) throw new Error(`no footing at ${goal} (${missed} missed): ${JSON.stringify({ x, y })} ${JSON.stringify((await state()).sockets.map(s => [s.site, s.real?.tone]))}`)
+      await jump(q)
+      const to = (await k.pos()).y
+      if (Math.abs(to - q[4]) > 0.12) { missed++; t.note(`missed ${q[4]} from the spore at ${q[1]}: now at ${to.toFixed(1)}`) }
     }
-    throw new Error(`no footing at ${y}: ${JSON.stringify(await k.pos())} ${JSON.stringify((await state()).sockets.map(s => [s.site, s.real?.tone]))}`)
   }
 }
 
@@ -64,10 +72,10 @@ export async function chapterTwo(t, { name = 'ch02', begun = false } = {}) {
   await k.close(); await k.settle(); await show('05-awake')
 
   // Three spores on a low note.
-  await fling(24, 77, 'ArrowRight', 74)
+  const spores = o => [[78, 24, 77, 'ArrowRight', 74, o && { from: 6 }], [74, 31.4, 73, 'ArrowLeft', 70, o && { from: 2 }], [70, 20.4, 69, 'ArrowLeft', 66, o && { from: 2, stop: 14 }]]
+  await fling(spores(), 74)
   await until(q => /threw you/.test(q.bark ?? ''), { why: 'Nib on spores' })
-  await fling(31.4, 73, 'ArrowLeft', 70)
-  await fling(20.4, 69, 'ArrowLeft', 66)
+  await fling(spores(), 66)
   await k.settle(); await k.walk(12.5); await k.settle(); await k.use(); await k.settle()
   assert.ok((await state()).inventory.includes('mast'))
   await k.walk(10.5); await k.use(); await step(400)
@@ -94,7 +102,7 @@ export async function chapterTwo(t, { name = 'ch02', begun = false } = {}) {
   // The hollow: only a high root throws that far.
   await k.walk(17); await k.leap('ArrowRight', { run: 120, up: 620 }) // over the spore, down to the ledge
   await k.walk(29.2); await until(q => q.player.grounded, { why: 'the ledge below' })
-  await fling(32.4, 73, 'ArrowRight', 65)
+  await fling([[78, 24, 77, 'ArrowRight', 74, { from: 6 }], [74, 32.4, 73, 'ArrowRight', 65]], 65)
   await k.settle(); await show('08-hollow')
   s = await state()
   assert.ok(s.solved.includes('hollow'))
@@ -116,8 +124,8 @@ export async function chapterTwo(t, { name = 'ch02', begun = false } = {}) {
   assert.equal(s.sockets.find(q => q.site === 'canopy-mast').real.tone, 'high')
 
   // Back to the canopy, up on the high note, and across the nests.
-  if ((await k.pos()).y > 66.5 || (await k.pos()).x > 17) { await k.walk(28); await until(q => q.player.grounded, { why: 'the ledge' }); if ((await k.pos()).y > 74.5) await fling(24, 77, 'ArrowRight', 74, { from: 6 }); await fling(31.4, 73, 'ArrowLeft', 70, { from: 2 }); await fling(20.4, 69, 'ArrowLeft', 66, { from: 2, stop: 14 }) }
-  await fling(16, 65, 'ArrowRight', 57, { from: 7.5 })
+  if ((await k.pos()).y > 66.5 || (await k.pos()).x > 17) { await k.walk(28); await until(q => q.player.grounded, { why: 'the ledge' }); await fling(spores(true), 66) }
+  await fling([...spores(true), [66, 16, 65, 'ArrowRight', 57, { from: 7.5 }]], 57)
   await show('09-deck')
   await k.walk(26.4); await k.use(); await k.read(); await k.settle()
   const nest = async (id, stand, y) => {
@@ -164,7 +172,7 @@ export async function chapterTwo(t, { name = 'ch02', begun = false } = {}) {
   await k.walk(30); await k.settle()
   await k.walk(36.5); await k.use(); await k.settle()
   await k.walk(39.5, 0.2); await page.keyboard.down('ArrowUp'); await until(q => q.player.y / T <= 39.05, { why: 'the ladder' }); await page.keyboard.up('ArrowUp'); await step(200)
-  await fling(25, 38, 'ArrowLeft', 30, { from: 8.2 })
+  await fling([[39, 25, 38, 'ArrowLeft', 30, { from: 8.2 }]], 30)
   await k.settle(); await show('14-crown')
   assert.match((await state()).quest, /Something out there answers/)
   await k.walk(21.4); await k.use(); await k.settle()

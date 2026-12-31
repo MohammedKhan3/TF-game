@@ -94,6 +94,7 @@ constraints, Cloud, Backend, state), `cli` (Workspace and commands), `index` (pu
 |---|---|
 | `src/game.js` | The only module that knows all others: scenes, loop, camera choice, simulator commands (`exec`, `answer`, `handle`, `finish`), saving |
 | `src/engine/physics.js` | `Player`, fixed step 1/120 s, drawn with interpolation. Used by the unit tests too: no DOM |
+| `src/engine/input.js` | Keys and touch. Presses and releases keep the browser's time stamp; `play(t)` hands them to the physics step they belong to, so a hold lasts as long at 10 frames a second as at 240, and a frame without a step loses nothing (tests/browser/slow.spec.mjs) |
 | `src/engine/{camera,particles,lighting,audio,input,util}.js` | View 540 units high, 16:9 to 21:9; weather and bursts; darkness mask and glows; all sound is synthesised |
 | `src/world/world.js` | A running level: geometry, entities, sockets, plan ghosts, step queue, draw order. Static layers are cached in 512 px chunks |
 | `src/world/sockets.js`, `structures.js` | A socket shows the cloud object of one type at one site. A structure draws and collides one resource type |
@@ -151,6 +152,7 @@ Attributes become tiles only in `content/configs/geometry.js` (`shapes`), for re
 - `npm start [port]` serves the sources. `npm run build` writes `dist/index.html`: one file, no requests, works from `file://` and in a sandboxed frame. The bundler needs `import`/`export` at the start of a line and no import cycles.
 - `npm run test:browser -- [filter]` runs `tests/browser/*.spec.mjs`; page errors, console warnings and outside requests fail a test. Screenshots: `tests/browser/out/`.
 - Tests run in four browsers side by side (`--jobs=N`), longest first. `step(ms)` waits on the game's clock, so a loaded machine makes a test slower, not different. `game.rate` speeds that clock up (3 by default in tests); options `{ rate: 1, sharp: true }` give real time and full resolution, as the two chapter 1 playthroughs use. After `page.reload()` call `ready()`.
+- Keys in tests are real Playwright presses. `hold` and `keys([[ms, 'down' | 'up', key], ...])` time them on the game's clock from outside the page; `k.walk` looks where the feet are after every stretch, `k.climb(route, goal)` goes on from wherever a missed jump lands. At most three misses are let pass, and each is printed as a `note:` with the result. The option `fps` caps the frame rate like a slow machine.
 - `npm run test:saga` plays the whole story on one save (`SAGA_TO=ch03` stops early). It is long and not part of `test:browser`. A chapter joins by exporting `journey(t, {begun})` from its `chNN.spec.mjs`.
 - By subject: `polish` (labels, shell lines, ledges, remarks, idle HUD), `reload` (leaving in the middle of a scene), `audio` (every piece and effect rendered offline; `SHOW=1` prints levels), `touch` (chapters 2 to 6 at 844x390 and 390x844).
 

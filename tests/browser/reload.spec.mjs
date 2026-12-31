@@ -1,7 +1,7 @@
 // Leaving in the middle of a scene: the tab is reloaded, and the scene goes on. Nothing is lost, and nothing happens twice.
 import { hands } from './journey.mjs'
 import { after } from './polish.spec.mjs'
-import { ascend, LOCK } from './ch05.spec.mjs'
+import { LOCK } from './ch05.spec.mjs'
 
 /** Reloads the tab and presses Continue. */
 async function again(t) {
@@ -61,7 +61,7 @@ export default test => {
     await k.close(); await k.settle(); await t.teleport(61, 33); await k.settle()
     await k.openSlate(); await put(t, 'ch05', 'volume'); await k.swap(); await type('terraform apply -auto-approve'); assert.ok((await state()).solved.includes('volume')); await k.close(); await k.settle()
     const up = [[33, 61.2, 'ArrowRight', { up: 330 }], [30, 63.6, 'ArrowRight', { up: 430 }], [27, 67.6, 'ArrowRight', { up: 430 }], [24, 71.6, 'ArrowRight', { up: 430 }]]
-    await ascend(t, k, up, 21); await k.walk(76.4); await k.settle(); await k.use(); await k.read()
+    await k.climb(up, 21); await k.walk(76.4); await k.settle(); await k.use(); await k.read()
     await through(t, s => s.quest === 'Out, by the high door.' && !s.held, { why: 'what the book says', lines: [/No storm at all/] })
     await t.teleport(76.4, 21); await k.settle(); await hold('ArrowRight', 500)
     await through(t, s => s.scene === 'cinematic', { why: 'the way out', lines: [/do not hold a grudge/, /The lock is off/] })
