@@ -90,3 +90,6 @@ A save belongs to one browser and one address; it does not follow a move to anot
 - Never played by a person. Sound has not been listened to.
 - Not tried on a real graphics card, Firefox, Safari or a real phone.
 - The Terraform here is a simulation. Its known differences are listed in the game and in `src/content/differences.js`.
+
+## License and credit
+Code is MIT. Story, art and media are CC BY 4.0. If you reuse them, credit **"The Lost Infrastructure by Fawzaan Khan"**. Details and exclusions: `NOTICE.md`.

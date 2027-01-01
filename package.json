@@ -2,6 +2,8 @@
   "name": "the-lost-infrastructure",
   "version": "0.1.0",
   "private": true,
+  "author": "Fawzaan Khan",
+  "license": "SEE LICENSE IN NOTICE.md",
   "type": "module",
   "description": "A browser mystery adventure that teaches Terraform by letting you rebuild a world with it.",
   "scripts": {
