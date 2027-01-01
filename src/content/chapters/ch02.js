@@ -173,7 +173,7 @@ const chapter = {
     'ch2.sorrel.relay_fail': [sorrel("You can't make a thing that's already lit. Ask it where it is.")],
     'ch2.companion.north': [nib("That's a lamp post. It was lit in sixty-one.", 'sad'), nib('Hello, lamp post.', 'sad')],
     'ch2.sorrel.relay_weak': [sorrel('Right way. Wrong shout. Louder.')],
-    'ch2.sorrel.beacon': [sorrel('Say that again. Lit when?'), sorrel("Nine years I've had that down as an echo.")],
+    'ch2.sorrel.beacon': [sorrel('Say that again. Lit when?'), sorrel("Nine years I've had that down as an echo."), sorrel("The first two, I wasn't writing anything down.")],
     'ch2.companion.two': [nib('...Two.', 'wonder'), nib("Does that count? I'm counting it.", 'happy')],
     'ch2.sorrel.told': [sorrel("Fog lifts one hour a night. You'd have to be up, and looking."), sorrel('I did write to the Core. Twice. They sent a form.')],
     'ch2.companion.auto': [nib('Could be automatic. Things can be automatic.', 'worried'), nib('Somebody would still have to bring the oil.', 'sad')],

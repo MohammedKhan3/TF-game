@@ -75,3 +75,14 @@ A save belongs to one browser and one address; it does not follow a move to anot
 | [GAME_DESIGN.md](GAME_DESIGN.md) | chapters, puzzles, interface |
 | [STORY_BIBLE.md](STORY_BIBLE.md) | world, people, voices |
 | [TERRAFORM_CURRICULUM.md](TERRAFORM_CURRICULUM.md) | what is taught, where, and how it differs from the real CLI |
+
+## Documents
+- Curriculum mapping: `TERRAFORM_CURRICULUM.md`
+- Browser and unit test results: `TEST_REPORT.md`
+- Judge reports: `docs/reviews/`, summarised in `REVIEW_LOG.md`
+
+## Known limitations
+- The quality gates are not all met; see `REVIEW_LOG.md`. Open work is in `TASK_BOARD.md`.
+- Never played by a person. Sound has not been listened to.
+- Not tried on a real graphics card, Firefox, Safari or a real phone.
+- The Terraform here is a simulation. Its known differences are listed in the game and in `src/content/differences.js`.

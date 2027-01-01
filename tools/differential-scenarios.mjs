@@ -554,4 +554,40 @@ add('refresh-moved', A, [INIT, APPLY, { run: 'terraform refresh', files: { 'main
 add('refresh-variable', SPAN, [INIT, 'refresh -input=false', { run: 'terraform refresh', stdin: '4\n' }, 'refresh -var span=5', 'output'])
 add('refresh-output-removed', 'output "x" {\n  value = 1\n}\noutput "y" {\n  value = 2\n}\n', [INIT, APPLY, { run: 'terraform refresh', files: { 'main.tf': 'output "x" {\n  value = 3\n}\n' } }, 'output'])
 
+// ---- round 2 of the full-game review, N1 to N7
+const LVL = 'variable "cistern_level" {\n  type    = number\n  default = 3\n}\noutput "x" {\n  value = var.cistern_level\n}\n'
+const REQ = LVL.replace('  default = 3\n', '')
+for (const [n, text] of Object.entries({ variable: 'variable "cistern_level" {\n  default = 6\n}\n', unknown: 'cistern_level {\n  value = 6\n}\n', locals: 'locals {\n  cistern_level = 6\n}\n', labelled: 'resource "terraform_data" "x" {\n}\n', two: 'a {\n}\ncistern_level = 6\nb "c" {\n}\n' })) {
+  add(`n1-tfvars-block-${n}`, { 'main.tf': LVL, 'terraform.tfvars': text }, [INIT, 'validate', 'plan', 'apply -auto-approve', 'output', 'console -var-file=terraform.tfvars'])
+  add(`n1-tfvars-block-${n}-required`, { 'main.tf': REQ, 'terraform.tfvars': text }, [INIT, 'plan -input=false'])
+  add(`n1-tfvars-block-${n}-varfile`, { 'main.tf': LVL, 'v.tfvars': text }, [INIT, 'validate -var-file=v.tfvars', 'plan -var-file=v.tfvars', 'destroy -auto-approve -var-file=v.tfvars'])
+}
+for (const [n, e] of Object.entries({ word: 'six', variable: 'var.x', local: 'local.b', call: 'upper("x")', template: '"a${var.x}"', sum: '1 + "a"', list: '[six, max(1)]', wrongtype: '"high"' })) add(`n2-tfvars-value-${n}`, { 'main.tf': LVL, 'terraform.tfvars': `cistern_level = ${e}\n` }, [INIT, 'validate', 'plan', 'apply -auto-approve'])
+add('n2-tfvars-auto', { 'main.tf': LVL, 'a.auto.tfvars': 'cistern_level = six\n' }, [INIT, 'validate'])
+const CALL = x => ({ 'main.tf': `module "m" {\n  source = "./m"\n  providers = {\n    ${x}\n  }\n}\n`, 'm/main.tf': res('a') })
+add('n3-provider-alias-missing', CALL('terraform = terraform.x'), [INIT, 'validate', 'plan', 'apply -auto-approve'])
+add('n3-provider-alias-missing-count', { ...CALL('terraform = terraform.x'), 'main.tf': 'module "m" {\n  source = "./m"\n  count = 2\n  providers = {\n    terraform = terraform.x\n  }\n}\n' }, [INIT, 'validate', 'plan'])
+add('n3-provider-default-passed', CALL('terraform = terraform'), [INIT, 'validate', 'plan'])
+add('n4-provider-argument', `provider "terraform" {\n  region = "x"\n}\n${res('a')}`, [INIT, 'validate', 'plan', 'apply -auto-approve'])
+add('n4-provider-block', `provider "terraform" {\n  nest {\n  }\n}\n${res('a')}`, [INIT, 'validate', 'plan'])
+add('n5-override', { 'main.tf': res('a', '  input = "base"'), 'override.tf': res('a', '  input = "over"') }, [INIT, 'validate', 'plan'])
+add('n5-hidden', { 'main.tf': res('a'), '.hidden.tf': res('a') }, [INIT, 'validate', 'plan', 'fmt -check'])
+add('n5-tfvars-json', { 'main.tf': LVL, 'terraform.tfvars.json': '{"cistern_level": 6}\n' }, [INIT, 'plan'])
+add('n5-var-file-json', { 'main.tf': LVL, 'v.json': '{"cistern_level": 6}\n' }, [INIT, 'plan -var-file=v.json'])
+add('n5-tf-json', { 'main.tf': res('a'), 'x.tf.json': '{"output": {"y": {"value": 1}}}\n' }, [INIT, 'plan'])
+const PD = v => res('a', `  triggers_replace = ${v}\n  lifecycle {\n    prevent_destroy = true\n  }`)
+add('n6-prevent-destroy-replace', PD(1), [INIT, APPLY, { run: 'terraform plan', files: { 'main.tf': PD(2) } }, 'apply -auto-approve'])
+add('n6-prevent-destroy-destroy', PD(1), [INIT, APPLY, 'plan -destroy', 'destroy -auto-approve'])
+add('n6-prevent-destroy-more', `${PD(1)}${res('b', '  input = 1')}`, [INIT, APPLY, { run: 'terraform plan', files: { 'main.tf': `${PD(2)}${res('b', '  input = 2')}` } }])
+add('n7-blank-to', `import {\n  to =\n  id = "a"\n}\n`, ['validate'])
+add('n7-prevent-destroy-var', `variable "p" {\n  default = true\n}\n${res('a', '  lifecycle {\n    prevent_destroy = var.p\n  }')}`, [INIT, 'validate', 'plan'])
+add('n7-newline-string', res('a', '  input = "a\nb"'), ['validate'])
+add('n7-semicolon', res('a', '  input = 1; triggers_replace = 2'), ['validate'])
+add('n7-module-index', { 'main.tf': `module "m" {\n  source = "./m"\n  count = 1\n}\noutput "x" {\n  value = module.m[3]\n}\n`, 'm/main.tf': res('a') }, [INIT, 'validate', 'plan'])
+// Where the simulator stops short of the CLI, each case says why.
+for (const s of list) {
+  const why = /^n5-(override|tfvars-json|var-file-json|tf-json)$/.test(s.name) ? 'unsupported' : /^n7-(blank-to|newline-string|semicolon)$/.test(s.name) ? 'second' : s.name === 'n7-module-index' ? 'wording' : null
+  if (why) Object.assign(s, { known: DISCLOSED[why], checks: why === 'second' ? ['first'] : [] })
+}
+
 export const scenarios = [...list, ...refused]

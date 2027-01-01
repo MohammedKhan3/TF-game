@@ -336,7 +336,7 @@ The big lamp
 - `ch2.sorrel.relay_fail` | Sorrel | First failure of `relay` | You can't make a thing that's already lit. Ask it where it is.
 - `ch2.companion.north` | Nib | Beam finds the north-ridge beacon | That's a lamp post. It was lit in sixty-one. / Hello, lamp post.
 - `ch2.sorrel.relay_weak` | Sorrel | Right bearing, too little power | Right way. Wrong shout. Louder.
-- `ch2.sorrel.beacon` | Sorrel | `relay` solved | Say that again. Lit when? / Nine years I've had that down as an echo.
+- `ch2.sorrel.beacon` | Sorrel | `relay` solved | Say that again. Lit when? / Nine years I've had that down as an echo. / The first two, I wasn't writing anything down.
 - `ch2.companion.two` | Nib | The far point blinks back | ...Two. / Does that count? I'm counting it.
 - `ch2.sorrel.told` | Sorrel | After two | Fog lifts one hour a night. You'd have to be up, and looking. / I did write to the Core. Twice. They sent a form.
 - `ch2.companion.auto` | Nib | After told | Could be automatic. Things can be automatic. / Somebody would still have to bring the oil.
@@ -501,7 +501,7 @@ The Correction (new; see Revision 2)
 - `ch6.rusk.brass` | Rusk | Etched record read | "Nobody is standing on any of it. I checked. Twice." / You don't check twice if you're wrecking the place.
 - `ch6.rusk.walked` | Rusk | After brass | Bridges went near end first. She was walking in front of it.
 - `ch6.companion.twice` | Nib | After that | That's in the log, at home. "I have counted twice." / ...I thought she meant the lamps. / I watched her say yes to it. I've told everyone it was weather.
-- `ch6.companion.saw` | Nib | On the way out, only if the brass was not read: Nib owns up once, on every path | I watched her say yes to it. I've told everyone it was weather.
+- `ch6.companion.saw` | Nib | On the way out, only if the brass was not read: Nib owns up once, on every path | I watched her tell the slate yes. I've told everyone it was weather.
 - `ch6.companion.confess` | Nib | Lift ascending | I knew Idony. She said wait here and mind the slate. So I did. / There's another thing. I'll tell you at the top. / ...I'll tell you near the top.
 - `ch6.rusk.end` | Rusk | Chapter end | Mains full of lake, all running one way. So she took away the mains. / I'm still angry. I've just run out of people to aim it at.
 

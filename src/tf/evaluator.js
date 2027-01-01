@@ -5,7 +5,7 @@ import { evalExpr, traversals, valueNotes } from './eval.js'
 import { findProviderBlock, missing, providerSource, unsupportedBlock } from './config.js'
 import { checkRef, parseRef, resKey } from './refs.js'
 import { convert, ConvError, deepSens, deepUnmark, fromJS, kind, listT, mark, nul, num, object, str, toJS, tuple, typeName, unknown } from './types.js'
-import { wholeObject } from './provider.js'
+import { BUILTIN, wholeObject } from './provider.js'
 import { configAddr, keyText } from './store.js'
 
 const NOWHERE = { file: '', start: { line: 0, col: 0, off: 0 }, end: { line: 0, col: 0, off: 0 } }
@@ -417,6 +417,26 @@ function checkDepends(list, m, diags) {
 const where = b => `${b.hdrRange.file}:${b.hdrRange.start.line},${b.hdrRange.start.col}-${b.hdrRange.end.col}`
 
 /** Everything `terraform validate` checks beyond structure. Returns diagnostics. */
+/**
+ * `providers = {}` may name a configuration that does not exist. An alias then is missing for certain; of the default
+ * configurations only that of the built-in provider is refused, as others are created empty.
+ */
+function missingPassed(mod, { name, alias }) {
+  const source = providerSource(mod, name)
+  let m = mod
+  let passed = false
+  while (m.parent) {
+    if (m.providers.some(p => p.name === name && p.alias === alias)) return null
+    const given = m.call.passed.get(alias ? `${name}.${alias}` : name)
+    if (!given) break
+    ;({ name, alias } = given.from)
+    m = m.parent
+    passed = true
+  }
+  if (!passed || findProviderBlock(m, name, alias) || (!alias && source !== BUILTIN)) return null
+  return `missing provider ${m.prefix}provider["${source}"]${alias ? `.${alias}` : ''}`
+}
+
 export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
   const diags = []
   // Found while the graph is built, before anything is looked at in detail.
@@ -428,6 +448,12 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
     }
     for (const i of m.imports) {
       if (!importTarget(m, i).mod) diags.push(err('Configuration for import target does not exist', `The configuration for the given import target ${i.to} does not exist. All target instances must have an associated configuration to be imported.`, i.toExpr.range))
+    }
+  }
+  for (const m of root.walk()) {
+    for (const r of m.resources.values()) {
+      const lost = missingPassed(m, r.provider)
+      if (lost && !diags.some(d => d.summary === lost)) diags.push(err(lost, ''))
     }
   }
   if (diags.length) return diags
@@ -472,7 +498,7 @@ export function validateConfig(root, registry, graph, findCycles, nodeLabel) {
     for (const n of m.locals.keys()) run(() => ev.resolve(mi, {}, null, { k: 'trav', root: 'local', steps: [{ name: n }] }))
     for (const p of m.providers) {
       const schema = registry.get(providerSource(m, p.name))
-      if (schema && !schema.builtin) run(() => { const d = []; ev.args(p.attrs, schema.configSchema, p.block, p.block.body.blocks, ev.scope(mi), d, `${m.prefix}provider["${schema.source}"]${p.alias ? `.${p.alias}` : ''}`); if (d.length) throw new TfError(d) })
+      if (schema) run(() => { const d = []; ev.args(p.attrs, schema.configSchema, p.block, p.block.body.blocks, ev.scope(mi), d, `${m.prefix}provider["${schema.source}"]${p.alias ? `.${p.alias}` : ''}`); if (d.length) throw new TfError(d) })
     }
     for (const r of m.resources.values()) {
       if (r.badType || !ev.defOf(r)) continue

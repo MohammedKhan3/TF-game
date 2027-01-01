@@ -201,7 +201,7 @@ const chapter = {
     'ch6.rusk.brass': [rusk('"Nobody is standing on any of it. I checked. Twice."'), rusk("You don't check twice if you're wrecking the place.")],
     'ch6.rusk.walked': [rusk('Bridges went near end first. She was walking in front of it.')],
     'ch6.companion.twice': [nib('That\'s in the log, at home. "I have counted twice."', 'sad'), nib('...I thought she meant the lamps.', 'sad'), nib("I watched her say yes to it. I've told everyone it was weather.", 'sad')],
-    'ch6.companion.saw': [nib("I watched her say yes to it. I've told everyone it was weather.", 'sad')],
+    'ch6.companion.saw': [nib("I watched her tell the slate yes. I've told everyone it was weather.", 'sad')],
     'ch6.rusk.end': [rusk('Mains full of lake, all running one way. So she took away the mains.'), rusk("I'm still angry. I've just run out of people to aim it at.")],
     'ch6.rusk.sump_again': [rusk('Pipe first, then pump. Same page. The pump has to know *which* pipe.')],
     'ch6.rusk.cage_again': [rusk('Pump clears the shaft. Then the lift. Get the page to say so.')],

@@ -52,10 +52,13 @@ function literal(a, type, diags, bare = false) {
   })
 }
 
+/** Terraform leaves hidden files and editors' backups alone. */
+export const ignored = f => /(^|\/)([.~#][^/]*)$/.test(f)
+
 /** Parses all files once. sources: Map file -> {text, ast, diags} as plain object. */
 export function parseFiles(files) {
   const out = {}
-  for (const f of Object.keys(files).sort()) if (f.endsWith('.tf') || f.endsWith('.tfvars')) out[f] = parseHCL(files[f], f)
+  for (const f of Object.keys(files).sort()) if ((f.endsWith('.tf') || f.endsWith('.tfvars')) && !(f.endsWith('.tf') && ignored(f))) out[f] = parseHCL(files[f], f)
   return out
 }
 export const filesIn = (sources, dir) => Object.keys(sources).filter(f => f.endsWith('.tf') && (dir ? f.startsWith(`${dir}/`) && !f.slice(dir.length + 1).includes('/') : !f.includes('/')))
@@ -92,6 +95,7 @@ export function loadConfig(sources, installed = null, dir = '') {
 function loadModule(mod, sources, installed, diags) {
   let ok = true
   for (const f of filesIn(sources, mod.dir)) {
+    if (/(^|[/_])override\.tf$/.test(f)) { diags.push(notHere(`Real Terraform merges the override file ${f} into the other files, but that`, 'Change the block itself instead.')); continue }
     const src = sources[f]
     if (src.diags.some(d => d.severity === 'error')) ok = false
     diags.push(...src.diags)

@@ -1,17 +1,19 @@
-# Test report (2026-12-31, after the full-game review fixes)
+# Test report (2027-01-01, final pass after the second full-game reviews)
 
 ## Suites
 | Run | Result |
 |---|---|
-| `npm test` | 1473 passed, 0 failed |
-| `node tests/browser/run.mjs --jobs=3` | 98 passed, 1 failed (ch06: a new checkpoint assertion stood one step too early; the test was corrected) |
-| ch06 playthrough and ch08 "other ending" again | 2 passed |
-| `npm run test:saga` | 1 passed (1481 s) |
-| `node tools/build.mjs` | `dist/index.html`, 1580 KiB |
+| `npm test` | 1497 passed, 0 failed |
+| `node tools/differential.mjs` (real CLI 1.17.3, `terraform_data` only) | 1559 scenarios: 1308 identical, 250 disclosed differences, 0 undisclosed |
+| `node tests/browser/run.mjs --jobs=3` | 100 passed, 0 failed (865 s), includes the new high-contrast test |
+| `npm run test:saga` | 1 passed (1437 s) |
+| `node tools/build.mjs` | `dist/index.html`, 1584 KiB |
 
-The whole browser suite has not been run a second or third time.
+Each browser suite was run once on the final source, so the "three green full runs" that the game review asks for are not met.
 
 ## Frame rate
+Measured before this final pass and not measured again.
+
 Headless Chromium, software rendering (no graphics card), 4 cores, nothing else started by this work running. Six seconds standing and six walking right per chapter, after six seconds of settling; the game chooses its own resolution. `q` is that resolution factor, `draw` the time spent issuing drawing.
 
 | Chapter | 1280x720 stand / walk fps (q) | p95 ms | 1920x1080 stand / walk fps (q) | p95 ms |

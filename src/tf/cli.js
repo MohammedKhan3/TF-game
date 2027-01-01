@@ -2,7 +2,7 @@
 // so that prompts (approval, missing variables) can pause and resume.
 import { collect, consolidate, didYouMean, err, fail, locate, renderDiag, sortDiags, TfError, warn } from './diag.js'
 import { applyPlan } from './apply.js'
-import { BACKENDS, filesIn, joinPath, loadConfig, parseFiles, providerSource, requiredProvidersOf, TF_VERSION, unsupportedArg, unsupportedBlock } from './config.js'
+import { BACKENDS, filesIn, ignored, joinPath, loadConfig, parseFiles, providerSource, requiredProvidersOf, TF_VERSION, unsupportedArg, unsupportedBlock } from './config.js'
 import { evalExpr, NO_REFS, traversals } from './eval.js'
 import { Evaluator, validateConfig } from './evaluator.js'
 import { buildGraph, findCycles, nodeLabel, uiGraph } from './graph.js'
@@ -21,6 +21,12 @@ import { compareVersions, formatConstraints, parseConstraint, satisfies } from '
 import { convert, ConvError, fromJS, isPrim, markPaths, mark, object, paths, toJS, tuple, typeFromJSON, typeJSON, typeName, unknown, str } from './types.js'
 
 const LOCK = '.terraform.lock.hcl'
+/** A values file holds only `name = value`; the first block in it is an error. */
+const blockInValues = (b, file) => {
+  const [name = 'name'] = b.labels
+  if (b.type === 'variable') return err('Variable declaration in .tfvars file', `A .tfvars file is used to assign values to variables that have already been declared in .tf files, not to declare new variables. To declare variable "${name}", place this block in one of your .tf files, such as variables.tf.\n\nTo set a value for this variable in ${file}, use the definition syntax instead:\n    ${name} = <value>`, b.typeRange, { context: '' })
+  return err(`Unexpected "${b.type}" block`, 'Blocks are not allowed here.', b.typeRange, { context: '' })
+}
 const freshMeta = () => ({ providers: {}, modules: null, backend: null, initialized: false })
 const EPOCH = Date.UTC(2026, 0, 1)
 // Options of the simulator by command; FLAG_KIND says how the value is read (default: a string). Everything else in
@@ -599,13 +605,19 @@ export class Workspace {
       const own = Object.assign(parseHCL(this.files[f], f), { ast: src.ast })
       ctx.sources[f] = own
       if (own.diags.length) { diags.push(...own.diags); return }
-      for (const [n, a] of parseHCL(this.files[f], f).ast.attrs) raw.set(n, { expr: a.expr, from: named ? 'named' : 'file', file: f, range: a.nameRange })
+      const parsed = parseHCL(this.files[f], f)
+      const block = parsed.ast.blocks[0]
+      if (block) { diags.push(blockInValues(block, f)); return }
+      for (const [n, a] of parsed.ast.attrs) raw.set(n, { expr: a.expr, from: named ? 'named' : 'file', file: f, range: a.nameRange })
     }
+    const json = Object.keys(this.files).find(f => f === 'terraform.tfvars.json' || (f.endsWith('.auto.tfvars.json') && !f.includes('/')))
+    if (json) diags.push(notHere(`The values file ${json} would be read by real Terraform, but JSON`, 'Write the values in terraform.tfvars instead.'))
     if (this.files['terraform.tfvars'] !== undefined) fromFile('terraform.tfvars')
     for (const f of Object.keys(this.files).filter(x => x.endsWith('.auto.tfvars') && !x.includes('/')).sort()) fromFile(f)
     for (const { file, v } of flags.var) {
       if (file) {
         if (this.files[v] === undefined) diags.push(err('Failed to read variables file', `Given variables file ${v} does not exist.`))
+        else if (v.endsWith('.json')) diags.push(notHere(`A JSON values file such as ${v} works in real Terraform, but it`))
         else fromFile(v, true)
         continue
       }
@@ -732,6 +744,13 @@ export class Workspace {
         if (res?.lifecycle.preventDestroy) planner.preventDestroy(res, i.address)
       }
       plan.actions.sort(compareInst)
+      // The CLI first plans the configuration as it stands. Where that already fails, there is no preview.
+      if (planner.diags.length) {
+        const first = new Planner({ root, graph, registry: this.registry, cloud: this.cloud, vars: vr.vars, badVars: vr.bad, prior: new Map(insts), moved, priorOutputs: state.outputs, targets: flags.target, replace: [], out: () => {} })
+        const found = []
+        collect(found, () => found.push(...first.run().diags))
+        plan.noPreview = found.some(d => d.severity === 'error')
+      }
       if (!flags.target.length) { planner.root = { outputs: new Map(), walk: () => [] }; plan.outputs = planner.outputs(); for (const [a, i] of insts) if (i.mode === 'data') insts.delete(a) }
       diags.push(...planner.diags)
     } else if (mode === 'refresh-only') {
@@ -805,7 +824,7 @@ export class Workspace {
       if (errored) throw new Exit(1)
       return record
     }
-    if (!errored || (ctx.cmd === 'plan' ? plan.mode !== 'destroy' : shown)) this.print(ctx, planText(plan, valsOf, errored))
+    if (!errored || (ctx.cmd === 'plan' ? plan.mode !== 'destroy' || (!plan.noPreview && plan.actions.length > 0) : shown)) this.print(ctx, planText(plan, valsOf, errored))
     const pub = publicPlan(plan)
     ctx.extra.plan = pub
     // Without a question to answer, the CLI keeps the warnings until the work is done. Failed checks are then evaluated again.
@@ -933,6 +952,8 @@ export class Workspace {
     const given = this.givenVariables(ctx, flags)
     ctx.sources = { ...ctx.sources, ...parseFiles(this.files) }
     const { root, diags } = loadConfig(ctx.sources, this.meta.modules ?? {}, dir)
+    // A value in a file must be a constant, whether or not anything uses it.
+    for (const r of given.values()) if (r.file) collect(diags, () => evalExpr(r.expr, NO_REFS))
     if (!diags.some(d => d.severity === 'error')) diags.push(...this.undeclared(given, root.variables))
     if (!diags.some(d => d.severity === 'error')) {
       if (root.backend && !BACKENDS[root.backend.type]) diags.push(this.unknownBackend(root, 'Unsupported backend type'))
@@ -1401,7 +1422,7 @@ export class Workspace {
   * cmdFmt(ctx, flags, args) {
     const all = Object.keys(this.files).sort()
     const formats = f => /\.(tf|tfvars)$/.test(f)
-    const within = dir => all.filter(f => (dir ? f.startsWith(`${dir}/`) : true) && formats(f) && (flags.recursive || !f.slice(dir ? dir.length + 1 : 0).includes('/')))
+    const within = dir => all.filter(f => (dir ? f.startsWith(`${dir}/`) : true) && formats(f) && (flags.recursive || !f.slice(dir ? dir.length + 1 : 0).includes('/')) && !ignored(f))
     const diags = []
     const list = []
     for (const a of args.length ? args : ['.']) {
@@ -1414,7 +1435,7 @@ export class Workspace {
     }
     let changed = 0
     for (const f of list) {
-      const src = parseFiles({ [f]: this.files[f] })
+      const src = { [f]: parseHCL(this.files[f], f) }
       if (src[f].diags.length) { ctx.sources = { ...ctx.sources, ...src }; diags.push(...src[f].diags); continue }
       const next = fmt(this.files[f])
       if (next === this.files[f]) continue

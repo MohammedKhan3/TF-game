@@ -10,5 +10,7 @@ export const DISCLOSED = {
   unsupported: 'the option or argument is refused as not supported in this simulator',
   crash: 'the real CLI crashes here; the simulator reports the mistake',
   source: 'a module source that needs a variable without a value: `plan` names the source, the CLI names the variable',
+  wording: 'the same error, worded a little differently',
+  second: 'the CLI adds a second, different error',
   digits: 'numbers have about 16 significant digits',
 }

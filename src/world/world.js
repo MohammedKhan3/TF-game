@@ -360,7 +360,10 @@ export class World {
       g.fillRect(dir < 0 ? view.x - 4 : edge, view.y - 4, dir < 0 ? edge - view.x + 4 : view.x + view.w - edge + 4, view.h + 8)
     }
   }
-  /** High contrast: the back layers go flat under one colour, so that what can be stood on is all that has a shape. */
+  /**
+   * High contrast: the sky and the far scenery go flat under one colour, and what can be stood on gets a hard outline.
+   * Rooms, walls and props are left as they are: they carry the signs, numbers and clues.
+   */
   setFlat(on) { const flat = on ? (this.th.day ? 'rgba(236,240,244,.72)' : 'rgba(7,10,16,.76)') : null; if (flat !== (this.flat ?? null)) { this.flat = flat; this.chunks.clear() } }
   resize(vw, vh, scale) { this.camera.w = vw; this.camera.h = vh; if (this.scale !== scale) { this.scale = scale /* chunks of another sharpness are repainted one a frame: see drawChunks */ } this.backdrop.build(vw, vh, scale) }
   chunk(cx, cy, again = false) {
@@ -381,11 +384,10 @@ export class World {
         const z = d => d.z ?? PROPS[d.type].z ?? 0
         props.sort((a, b) => z(a) - z(b))
         props.filter(d => z(d) < 5).forEach(paint)
-        if (this.flat) { g.save(); g.globalCompositeOperation = 'source-atop'; g.fillStyle = this.flat; g.fillRect(area.x - 2, area.y - 2, area.w + 4, area.h + 4); g.restore() }
         paintTerrain(g, area, this.solidList, this.edges, this.th)
         for (const s of this.oneWays) if (overlap(wide, { ...s, h: 26 })) paintOneWay(g, s, this.th)
-        // ... and everything that carries a foot gets a hard line along its top.
-        if (this.flat) { g.fillStyle = this.th.day ? '#111820' : '#fff3d6'; for (const e of this.edges) if (e.side === 'top') g.fillRect(e.x0, e.y, e.x1 - e.x0, 2); for (const s of this.oneWays) g.fillRect(s.x, s.y, s.w, 2) }
+        // ... and everything that carries a foot gets a hard line along its top, thinner ones down its sides.
+        if (this.flat) { g.fillStyle = this.th.day ? '#111820' : '#fff3d6'; for (const e of this.edges) { if (e.side === 'top') g.fillRect(e.x0, e.y, e.x1 - e.x0, 3); else if (e.side === 'left' || e.side === 'right') g.fillRect(e.x - (e.side === 'right' ? 2 : 0), e.y0, 2, e.y1 - e.y0) }; for (const s of this.oneWays) g.fillRect(s.x, s.y, s.w, 2) }
         for (const l of this.fixedLadders) if (overlap(wide, l)) paintLadder(g, l, this.th)
         props.filter(d => z(d) >= 5).forEach(paint)
       }
@@ -433,12 +435,12 @@ export class World {
     this.chunkUse++
     if (!this.level.behind?.covers?.(view, this)) this.backdrop.draw(g, cam, dt, this.bounds)
     if (this.weather) this.outdoors(g, cam, () => this.weather.draw(g, cam, false))
+    if (this.flat) { g.fillStyle = this.flat; g.fillRect(0, 0, view.w * cam.zoom, view.h * cam.zoom) }
     g.save()
     g.scale(cam.zoom, cam.zoom)
     g.translate(-cam.x, -cam.y)
     const near = (b, m = 120) => b.x < view.x + view.w + m && b.x + b.w > view.x - m && b.y < view.y + view.h + m && b.y + b.h > view.y - m
     this.level.behind?.(g, view, this) // the far walls of an interior (art/mural.js)
-    if (this.flat) { g.fillStyle = this.flat; g.fillRect(view.x - 4, view.y - 4, view.w + 8, view.h + 8) }
     this.drawEnds(g, view)
     // Water and basins sit behind the terrain so that shores overlap them.
     for (const s of this.sockets) if (s.type === 'reach_cistern' && near(s.bounds(), 300)) s.draw(g, th, t, this)
@@ -455,6 +457,8 @@ export class World {
     const dy = p.stepOffset
     if (p.grounded) { g.fillStyle = 'rgba(0,0,0,.32)'; g.beginPath(); g.ellipse(x, y + 1.2, 13, 2.6, 0, 0, 7); g.fill() }
     if (this.art.poseHold > 0) { this.art.poseHold -= dt; if (this.art.poseHold <= 0 && this.art.pose === 'interact') this.art.pose = ui.slate ? 'slate' : null }
+    // A ring of light behind the player, so that they are never lost against a busy wall.
+    if (this.flat && !this.hidePlayer) { g.strokeStyle = this.th.day ? '#111820' : '#fff3d6'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y + dy - 23, 19, 30, 0, 0, 7); g.stroke() }
     if (!this.hidePlayer) this.art.draw(g, x, y + dy, p, th)
     this.nib.draw(g)
     this.bursts.draw(g, false)
