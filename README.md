@@ -2,6 +2,10 @@
 
 A mystery adventure for learning Terraform.
 
+![Poster for The Lost Infrastructure](media/the-lost-infrastructure-poster.png)
+
+[Watch the teaser](media/the-lost-infrastructure-teaser.mp4)
+
 Terraform is a trademark of HashiCorp. This game is not affiliated with or endorsed by HashiCorp.
 
 A browser adventure. A quiet region has lost its lamps, bridges and water overnight, and the slate you find can put them back. The slate holds Terraform. A bridge you describe long enough can be walked over; one that is too short is a shelf over nothing.
