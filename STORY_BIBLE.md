@@ -1,4 +1,4 @@
-# Terraform: The Lost Infrastructure. Story Bible
+# The Lost Infrastructure. Story Bible
 
 Working subtitle: **The Small Hours**
 
@@ -655,7 +655,7 @@ Dawn, the outpost step, two mugs, both steaming. The coat is back on its hook. T
 
 ### Credits
 Etched brass on dark, one card at a time, 3 s each, any key moves on. The cards look like a state listing but are a *record* prop, not output. The bed is wind, then chapter 1's bell, answered.
-- `credits.1` | Caption | Over the lit ridge | TERRAFORM: THE LOST INFRASTRUCTURE / The Small Hours
+- `credits.1` | Caption | Over the lit ridge | THE LOST INFRASTRUCTURE / The Small Hours
 - `credits.2` | Caption | Names set like an address list, one per line | In the book: / bettany. casimir. idony. ottoline. sorrel. tamsin.
 - `credits.3` | Caption | A gap on the plate, clean, no sockets | Not in the book: / One ladder. One lantern. One echo. (After epilogue A the echo is left out.)
 - `credits.4` | Caption | The number the player's own cloud holds | Still standing: {standing}. / Written by: you.

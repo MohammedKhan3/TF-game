@@ -1,4 +1,4 @@
-# Terraform: The Lost Infrastructure — working agreement
+# The Lost Infrastructure — working agreement
 
 Browser adventure game. Plain ES modules, Canvas 2D, zero runtime dependencies, no build step for development.
 

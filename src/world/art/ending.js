@@ -160,7 +160,7 @@ const scope = (caption, dur, from) => ({ caption, who: 'nib', dur, draw(g, w, h,
   g.fillStyle = radial(g, x, y, R, [[0, 'rgba(4,6,10,0)'], [0.72, 'rgba(4,6,10,0)'], [1, 'rgba(4,6,10,.92)']]); g.beginPath(); g.arc(x, y, R + 1, 0, TAU); g.fill(); g.strokeStyle = '#6b4a22'; g.lineWidth = 9; g.beginPath(); g.arc(x, y, R + 4, 0, TAU); g.stroke(); g.strokeStyle = 'rgba(243,205,140,.7)'; g.lineWidth = 1.4; g.beginPath(); g.arc(x, y, R + 7, 3.4, 5.2); g.stroke()
 } })
 const credits = which => [
-  brass([['TERRAFORM', 40], ['THE LOST INFRASTRUCTURE', 24], ['The Small Hours', 19]], { ridge: true, dur: 5 }),
+  brass([['THE LOST INFRASTRUCTURE', 34], ['The Small Hours', 19], ['Terraform is a trademark of HashiCorp.', 13], ['Not affiliated with or endorsed by HashiCorp.', 13]], { ridge: true, dur: 5 }),
   brass([['In the book:', 19], ...['bettany', 'casimir', 'idony', 'ottoline', 'sorrel', 'tamsin'].map(n => [n, 19, true])], { dur: 5 }),
   brass([['Not in the book:', 19], ['One ladder.', 24], ['One lantern.', 24], ...(which === 'data' ? [['One echo.', 24]] : [])], { gap: true }),
   brass(g => [[`Still standing: ${standing(g)}.`, 27], ['Written by: you.', 27]]),

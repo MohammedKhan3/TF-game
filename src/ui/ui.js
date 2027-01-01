@@ -215,14 +215,15 @@ export class UI {
     const saved = g.profile.current
     const item = (t, fn, o) => h('button.t-item', { onclick: fn, ...o }, t)
     const el = h('nav.title', { 'aria-label': 'Main menu' },
-      h('h1.sr', {}, 'Terraform: The Lost Infrastructure'),
+      h('h1.sr', {}, 'The Lost Infrastructure'),
       saved ? item('Continue', () => { this.pop('title'); g.resume() }, { 'data-first': true }) : null,
       item(saved ? 'New game' : 'Begin', () => (saved ? this.slots() : (this.pop('title'), g.newGame())), saved ? {} : { 'data-first': true }),
       saved || listSlots().some(Boolean) ? item('Journeys', () => this.slots()) : null,
       item('Chapters', () => this.chapters()),
       item('Settings', () => this.settings()),
       item('Controls', () => this.controls()),
-      h('p.t-note', {}, persistent() ? 'A mystery told in infrastructure.' : 'Saving is blocked here, so progress lasts until this page closes.'))
+      h('p.t-note', {}, persistent() ? 'A mystery adventure for learning Terraform.' : 'Saving is blocked here, so progress lasts until this page closes.'),
+      h('p.t-legal', {}, 'Terraform is a trademark of HashiCorp. This game is not affiliated with or endorsed by HashiCorp.'))
     this.push('title', el, { close: false })
   }
   /** Three journeys, each with its own story, journal and marks. */

@@ -578,24 +578,23 @@ export class Game {
     const { w, h } = this.view
     const narrow = w < 900
     const k = this.settings.reducedMotion ? 1 : clamp((this.titleT - 0.5) / 2.6, 0, 1)
-    const s = Math.min(narrow ? 11 : 13.4, (w - 80) / (girderWidth('TERRAFORM', 1)))
-    const x = narrow ? (w - girderWidth('TERRAFORM', s)) / 2 : 64
-    const y = h * 0.115
+    const name = 'INFRASTRUCTURE'
+    const s = Math.min(11.5, (w - (narrow ? 32 : 128)) / girderWidth(name, 1))
+    const W = girderWidth(name, s)
+    const x = narrow ? (w - W) / 2 : 64
+    const top = h * 0.115
+    const y = top + s * 4
     const gr = g.createLinearGradient(0, 0, 0, y + s * 14); gr.addColorStop(0, 'rgba(5,8,15,.6)'); gr.addColorStop(1, 'rgba(5,8,15,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, y + s * 14)
-    drawGirders(g, 'TERRAFORM', x, y, s, { k, t: this.titleT, ghost: 0.7 })
-    const a = clamp((this.titleT - 2.5) / 1.2, 0, 1)
-    g.globalAlpha = this.settings.reducedMotion ? 1 : a
+    const a = this.settings.reducedMotion ? 1 : clamp((this.titleT - 2.5) / 1.2, 0, 1)
+    g.globalAlpha = a
     g.fillStyle = '#f3e3c2'
-    const W = girderWidth('TERRAFORM', s)
-    const text = 'THE LOST INFRASTRUCTURE'
-    g.font = `500 ${s * 1.55}px "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif`
+    g.font = `500 ${Math.max(15, s * 2.2)}px "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif`
     g.textAlign = 'left'; g.textBaseline = 'alphabetic'
-    const bare = [...text].reduce((n, c) => n + g.measureText(c).width, 0)
-    const gap = (W - bare) / (text.length - 1)
     let cx = x
-    for (const c of text) { g.fillText(c, cx, y + s * 9.1); cx += g.measureText(c).width + gap }
-    g.strokeStyle = 'rgba(232,162,61,.7)'; g.lineWidth = 1; line(g, x, y + s * 10.1, x + W * a, y + s * 10.1)
+    for (const c of 'THE LOST') { g.fillText(c, cx, top + s * 2); cx += g.measureText(c).width + Math.max(4, s * 0.8) }
     g.globalAlpha = 1
+    drawGirders(g, name, x, y, s, { k, t: this.titleT, ghost: 0.7 })
+    g.strokeStyle = 'rgba(232,162,61,.7)'; g.lineWidth = 1; line(g, x, y + s * 8, x + W * a, y + s * 8)
   }
   drawCinematic(g) {
     const { w, h } = this.view
