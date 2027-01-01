@@ -84,6 +84,8 @@ A save belongs to one browser and one address; it does not follow a move to anot
 | [STORY_BIBLE.md](STORY_BIBLE.md) | world, people, voices |
 | [TERRAFORM_CURRICULUM.md](TERRAFORM_CURRICULUM.md) | what is taught, where, and how it differs from the real CLI |
 
+If you enjoy it, you can [buy me a coffee](https://buy.stripe.com/9B6aEZ9XF601dmTcB7co001). Tips are optional.
+
 ## Documents
 - Curriculum mapping: `TERRAFORM_CURRICULUM.md`
 - Browser and unit test results: `TEST_REPORT.md`

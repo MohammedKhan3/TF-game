@@ -10,12 +10,16 @@ import { WORDS } from '../world/mastery.js'
 import { highlight } from '../tf/index.js'
 import { TILE } from '../engine/util.js'
 import { PEOPLE } from '../world/art/people.js'
+import { TIP_URL } from '../content/tip.js'
 import { clear, focusables, h, icon, rich, trap } from './dom.js'
 import { Dialogue } from './dialogue.js'
 import { drawGraph } from './graph.js'
 import { Slate } from './slate.js'
 import { Touch } from './touch.js'
 import { Tutor } from './tutor.js'
+
+// An optional tip. A plain link: it opens Stripe in a new tab, and the game sends nothing.
+const tip = sel => h(sel, { href: TIP_URL, target: '_blank', rel: 'noopener noreferrer' }, 'Buy me a coffee')
 
 export class UI {
   constructor(root, game) {
@@ -222,6 +226,7 @@ export class UI {
       item('Chapters', () => this.chapters()),
       item('Settings', () => this.settings()),
       item('Controls', () => this.controls()),
+      tip('a.t-item'),
       h('p.t-note', {}, persistent() ? 'A mystery adventure for learning Terraform.' : 'Saving is blocked here, so progress lasts until this page closes.'),
       h('p.t-legal', {}, 'Terraform is a trademark of HashiCorp. This game is not affiliated with or endorsed by HashiCorp.'))
     this.push('title', el, { close: false })
@@ -347,6 +352,7 @@ export class UI {
     const go = fn => { this.pop('report'); fn() }
     const text = level.report?.tally?.(stats) ?? level.report?.text
     const story = h('div.panel-in.story', {}, h('small.kick', {}, level.number ? `Chapter ${level.number}` : 'Complete'), h('h2', {}, level.title), text ? h('p.lead', {}, ...text.split(/(?<=\.) /).map(l => h('span', {}, l))) : null, level.report?.next ? h('p.next', {}, level.report.next) : null,
+      level.report?.whole ? h('p.tip', {}, 'Enjoyed it? A tip is optional. ', tip('a')) : null,
       h('div.row', { 'data-row': '' }, h('button.btn', { onclick: () => turn(true) }, 'In the journal'), h('button.btn.hot', { 'data-first': true, onclick: () => go(() => (next ? this.game.startLevel(next.id, { fresh: true }) : this.game.toTitle())) }, next ? `On to ${next.title}` : 'Title')))
     const notes = h('div.panel-in.notes', { hidden: true }, h('small.kick', {}, level.title), h('h2', {}, 'In the journal'),
       level.report?.whole ? null : h('div.cells', {}, cell(`${mins}:${String(Math.floor(stats.seconds % 60)).padStart(2, '0')}`, 'time'), cell(stats.plans, 'plans read'), cell(stats.applies, 'applies'), stats.papersOf ? cell(`${stats.papers}/${stats.papersOf}`, 'papers') : cell(`${stats.found}/${stats.foundOf}`, 'papers and pieces'), stats.room !== null ? cell(stats.room ? 'found' : '\u2014', 'hidden room') : cell(`${stats.optional}/${stats.optionalOf}`, 'side works')),

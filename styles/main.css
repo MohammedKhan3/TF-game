@@ -220,3 +220,7 @@ em { font-style: italic; color: #fff }
 
 /* Trademark note under the title menu: always shown, also where the tagline is hidden. */
 .t-legal { margin: .5em 0 0; max-width: 34em; font-size: 12px; line-height: 1.35; opacity: .75 }
+
+/* The optional tip link. */
+a.t-item { color: inherit; text-decoration: none; justify-self: start }
+.tip { color: var(--mute) } .tip a { color: var(--amber) }
