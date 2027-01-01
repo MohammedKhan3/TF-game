@@ -65,7 +65,7 @@ Either way is static; there is no server side.
 
 - **Single file**: put `dist/index.html` on any web host, or send it to somebody.
 - **Sources**: serve the repository root as it is. `index.html`, `src/` and `styles/` are enough. `.js` files must be sent as JavaScript.
-- **GitHub Pages**: in Settings > Pages, deploy from a branch, folder `/ (root)`. All paths are relative, so a project address such as `/tf-game/` works. To publish only the single file, use a Pages workflow that runs `npm run build` and uploads `dist/`. No such workflow is included.
+- **GitHub Pages**: in Settings > Pages, deploy from a branch, folder `/ (root)`. The live copy is at https://mohammedkhan3.github.io/TF-game/ (the path is case-sensitive). All paths are relative. To publish only the single file, use a Pages workflow that runs `npm run build` and uploads `dist/`. No such workflow is included.
 
 A save belongs to one browser and one address; it does not follow a move to another host.
 
